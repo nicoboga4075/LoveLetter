@@ -22,6 +22,8 @@ python LoveLetter.py
 | Rules | "Rules" | `F1` |
 | Start the game over | "Restart" | — |
 
+The tokens of affection are shown as hearts at the top right. The side panel counts the copies of each card you have not seen yet (the AI's card is among them), and keeps the history of every move of the game.
+
 ## Rules
 
 At the start of each round, one card is set aside face down and three are removed face up. Each player gets one card. On your turn, you draw a card, then play one of your two cards and apply its effect.

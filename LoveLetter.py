@@ -42,12 +42,14 @@ FACE_UP_CARDS = 3  # 2-player variant: three cards removed face up at the start 
 
 TARGET_SCORE = 7  # Tokens of affection needed to win the game
 AI_DELAY_MS = 900  # Pause before the AI plays, so the player can follow
-LOG_LINES = 3  # Latest events shown on the board
+SIDE_WIDTH = 270  # Width of the side panel (cards left and history)
 
 HUMAN, AI = "human", "ai"
 
 CARD_COLORS = {1: "#e9e1d0", 2: "#dce8ef", 3: "#e9d9b9", 4: "#d8ead9",
                5: "#f0d7b9", 6: "#e5d5ec", 7: "#f0cbd8", 8: "#f3d5d2"}
+# Emblem drawn on each card (symbols, no artwork needed)
+CARD_EMBLEMS = {1: "⚔", 2: "☀", 3: "⚖", 4: "✿", 5: "♞", 6: "♚", 7: "❦", 8: "♛"}
 CARD_BORDER = "#d7bd8b"
 CARD_BORDER_HOVER = "#ffcf5a"
 
@@ -56,6 +58,7 @@ HUMAN_PANEL, HEADER = "#4d3450", "#172d2a"
 FONT = "Poppins"  # Falls back to FALLBACK_FONT where Poppins is not installed (see use_installed_font)
 FALLBACK_FONT = "Segoe UI"
 TITLE_FONT = "Georgia"
+EMBLEM_FONT = "Segoe UI Symbol"  # Has every emblem glyph; Tk substitutes a font elsewhere
 
 
 def use_installed_font(root):
@@ -142,8 +145,9 @@ class LoveLetterGame:
                  font=(TITLE_FONT, 26, "bold")).pack(side="left")
         tk.Label(header, text="THE PALACE OF HEARTS", bg=HEADER, fg="#b9d7ca",
                  font=(FONT, 10, "bold")).pack(side="left", padx=18, pady=(12, 0))
+        # Segoe UI Symbol draws the hearts at full size (Poppins has no heart glyph)
         self.score_label = tk.Label(header, text="", bg=HEADER, fg="#fff5df",
-                                    font=(FONT, 13, "bold"))
+                                    font=(EMBLEM_FONT, 15, "bold"))
         self.score_label.pack(side="right")
 
         body = tk.Frame(self.root, bg=FELT, padx=22, pady=6)
@@ -159,11 +163,15 @@ class LoveLetterGame:
         ttk.Button(footer, text="Restart", command=self.restart).pack(side="right")
 
         self.status = tk.Label(body, text="", bg=FELT, fg="#ffe6b8",
-                               font=(FONT, 15, "bold"), wraplength=1050)
+                               font=(FONT, 15, "bold"), wraplength=1100)
         self.status.pack(fill="x", pady=(0, 4))
 
+        self._build_side_panel(body)
+        main = tk.Frame(body, bg=FELT)
+        main.pack(side="left", fill="both", expand=True)
+
         # Opponent area
-        ai_panel = tk.Frame(body, bg=PANEL, padx=18, pady=6,
+        ai_panel = tk.Frame(main, bg=PANEL, padx=18, pady=6,
                             highlightthickness=2, highlightbackground="#4b8c75")
         ai_panel.pack(fill="x", pady=2)
         top_ai = tk.Frame(ai_panel, bg=PANEL)
@@ -181,7 +189,7 @@ class LoveLetterGame:
         self.ai_discards_label.pack(side="right", padx=16)
 
         # Central board: face-up cards, deck and discard piles.
-        table = tk.Frame(body, bg=FELT_DARK, padx=18, pady=6,
+        table = tk.Frame(main, bg=FELT_DARK, padx=18, pady=6,
                          highlightthickness=2, highlightbackground="#347565")
         table.pack(fill="both", expand=True, pady=4)
         table_cards = tk.Frame(table, bg=FELT_DARK)
@@ -201,13 +209,9 @@ class LoveLetterGame:
         self.reserve_label.pack()
         self.discard_area = tk.Frame(table_cards, bg=FELT_DARK)
         self.discard_area.pack(side="right", expand=True, fill="both")
-        self.message = tk.Label(table, text="", bg=FELT_DARK, fg="#ffe6b8",
-                                font=(FONT, 10, "bold"), wraplength=1000,
-                                justify="center", height=LOG_LINES)
-        self.message.pack(fill="x", pady=(4, 0))
 
         # Player area
-        human_panel = tk.Frame(body, bg=HUMAN_PANEL, padx=18, pady=6,
+        human_panel = tk.Frame(main, bg=HUMAN_PANEL, padx=18, pady=6,
                                highlightthickness=2, highlightbackground="#a67a91")
         human_panel.pack(fill="x", pady=2)
         player_top = tk.Frame(human_panel, bg=HUMAN_PANEL)
@@ -222,6 +226,41 @@ class LoveLetterGame:
         self.human_discards_label.pack(side="right", padx=16)
         self.card_buttons = tk.Frame(human_panel, bg=HUMAN_PANEL)
         self.card_buttons.pack(fill="x", pady=(2, 0))
+
+    def _build_side_panel(self, body):
+        """Right column: copies of each card not seen yet, then the history of the game."""
+        side = tk.Frame(body, bg=FELT_DARK, width=SIDE_WIDTH, padx=12, pady=8,
+                        highlightthickness=2, highlightbackground="#347565")
+        side.pack(side="right", fill="y", padx=(10, 0), pady=2)
+        side.pack_propagate(False)
+        tk.Label(side, text="CARDS NOT SEEN", bg=FELT_DARK, fg="#b7d9c9",
+                 font=(FONT, 9, "bold")).pack(anchor="w")
+        reference = tk.Frame(side, bg=FELT_DARK)
+        reference.pack(fill="x", pady=(2, 8))
+        self.reference_rows = {}  # value -> (emblem, name, count) labels, updated by _draw_reference
+        for value, (name, _effect) in CARD_INFO.items():
+            row = tk.Frame(reference, bg=FELT_DARK)
+            row.pack(fill="x")
+            labels = (tk.Label(row, text=CARD_EMBLEMS[value], width=2, font=(EMBLEM_FONT, 10)),
+                      tk.Label(row, text=f"{value} · {name}", font=(FONT, 9)),
+                      tk.Label(row, font=(FONT, 9, "bold")))
+            for label, side_ in zip(labels, ("left", "left", "right")):
+                label.config(bg=FELT_DARK, fg="#f5e8cb")
+                label.pack(side=side_)
+            self.reference_rows[value] = labels
+        tk.Label(side, text="HISTORY", bg=FELT_DARK, fg="#b7d9c9",
+                 font=(FONT, 9, "bold")).pack(anchor="w")
+        box = tk.Frame(side, bg=FELT_DARK)
+        box.pack(fill="both", expand=True, pady=(2, 0))
+        scrollbar = ttk.Scrollbar(box, orient="vertical")
+        scrollbar.pack(side="right", fill="y")
+        self.history = tk.Text(box, bg="#0a352d", fg="#f5e8cb", font=(FONT, 9), wrap="word",
+                               relief="flat", padx=6, pady=4, state="disabled", cursor="arrow",
+                               yscrollcommand=scrollbar.set)
+        self.history.pack(side="left", fill="both", expand=True)
+        scrollbar.config(command=self.history.yview)
+        self.history.tag_configure("round", foreground="#ffcf5a", font=(FONT, 9, "bold"),
+                                   spacing1=6)
 
     def _bind_keys(self):
         self.root.bind("1", lambda _e: self.play_human(0))
@@ -258,8 +297,8 @@ class LoveLetterGame:
         if not compact:
             tk.Label(frame, text=CARD_INFO[card][1], bg=color, fg="#5b4a46",
                      font=(FONT, 7), wraplength=width - 8, justify="center").pack(padx=2)
-        tk.Label(frame, text="♥", bg=color, fg="#a44e5a",
-                 font=(TITLE_FONT, 15 if compact else 17)).pack(pady=(0, 4))
+        tk.Label(frame, text=CARD_EMBLEMS[card], bg=color, fg="#a44e5a",
+                 font=(EMBLEM_FONT, 16 if compact else 18)).pack(pady=(0, 4))
         if command:
             # Highlight on hover, like the buttons of the BlackJack table.
             widgets = [frame] + frame.winfo_children()
@@ -345,7 +384,12 @@ class LoveLetterGame:
 
     def log_event(self, text):
         self.log.append(text)
-        self.message.config(text="\n".join(self.log[-LOG_LINES:]))
+        self.history.config(state="normal")
+        is_round = text.startswith("Round ")
+        if is_round and self.history.index("end-1c") != "1.0":
+            self.history.insert("end", "\n")
+        self.history.insert("end", text + "\n", "round" if is_round else ())
+        self.history.config(state="disabled")  # refresh() scrolls to the end
 
     def refresh(self):
         self._refresh_labels()
@@ -353,12 +397,14 @@ class LoveLetterGame:
         self._draw_face_up()
         self._draw_discards()
         self._draw_hand()
+        self._draw_reference()
+        self.history.see("end")  # Here rather than in log_event: it lays the whole text out
         self.new_button.config(text="New game" if self._match_over() else "New round",
                                state="normal" if self.round_finished else "disabled")
 
     def _refresh_labels(self):
-        self.score_label.config(text=f"You  {self.scores[HUMAN]}  —  {self.scores[AI]}  AI"
-                                     f"     •     target: {TARGET_SCORE}")
+        self.score_label.config(text=f"You  {self._tokens(self.scores[HUMAN])}     "
+                                     f"{self._tokens(self.scores[AI])}  AI")
         self.deck_label.config(text=f"Deck: {len(self.deck)} card(s)")
         if self.reserve is None:
             reserve = "drawn"
@@ -433,8 +479,26 @@ class LoveLetterGame:
         return holder
 
     @staticmethod
+    def _tokens(score):
+        """Tokens of affection: one full heart per round won, out of TARGET_SCORE."""
+        return "♥" * score + "♡" * max(TARGET_SCORE - score, 0)
+
+    def _draw_reference(self):
+        """Copies of each card the player has not seen (the AI's hand is among them)."""
+        seen = self.face_up + self.discards[HUMAN] + self.discards[AI] + self.hands[HUMAN]
+        if self.human_drawn is not None:
+            seen = seen + [self.human_drawn]
+        left = unseen_counts(seen)
+        for value, labels in self.reference_rows.items():
+            color = "#6d9b83" if left[value] == 0 else "#f5e8cb"
+            for label in labels:
+                label.config(fg=color)
+            labels[-1].config(text=f"{left[value]} / {CARD_COUNTS[value]}")
+
+    @staticmethod
     def _discard_text(cards):
-        return ", ".join(card_text(c) for c in cards) if cards else "none"
+        """Values only, so that a long round still fits on one line (names are in the side panel)."""
+        return " · ".join(str(c) for c in cards) if cards else "none"
 
     # --- Round flow --------------------------------------------------------
 
@@ -448,6 +512,9 @@ class LoveLetterGame:
 
     def restart(self):
         self._cancel_ai_turn()
+        self.history.config(state="normal")
+        self.history.delete("1.0", "end")
+        self.history.config(state="disabled")
         self.scores = {HUMAN: 0, AI: 0}
         self.round_number = 0
         self.next_starter = HUMAN
