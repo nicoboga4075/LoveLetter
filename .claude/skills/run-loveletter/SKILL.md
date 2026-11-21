@@ -3,7 +3,7 @@ name: run-loveletter
 description: Run, play, drive and screenshot the Love Letter game (Tkinter, Windows). Use when asked to run, start, launch, play, screenshot or drive LoveLetter.py, or to check a change in the real game window rather than by reading code.
 ---
 
-A Tkinter card game (you against an AI). An agent drives it with
+A Tkinter card game (you against 1 to 7 AIs). An agent drives it with
 `.claude/skills/run-loveletter/driver.py`: the driver starts the real game
 window in its own process, plays rounds by sending Tk events to the cards and
 dialogs (hover, click, button invoke), and saves PNG screenshots of the window.
@@ -32,6 +32,8 @@ ignored by git.
 PYTHONIOENCODING=utf-8 .venv/Scripts/python .claude/skills/run-loveletter/driver.py --launch-only
 PYTHONIOENCODING=utf-8 .venv/Scripts/python .claude/skills/run-loveletter/driver.py --rounds 3 --seed 7 --out "$TEMP/loveletter-seed7"
 PYTHONIOENCODING=utf-8 .venv/Scripts/python .claude/skills/run-loveletter/driver.py --rounds 2 --pick random --target self --out "$TEMP/loveletter-random"
+PYTHONIOENCODING=utf-8 .venv/Scripts/python .claude/skills/run-loveletter/driver.py --edition 2019 --players 4 --rounds 2 --seed 5 --pick random --target self --out "$TEMP/loveletter-2019"
+PYTHONIOENCODING=utf-8 .venv/Scripts/python .claude/skills/run-loveletter/driver.py --edition premium --players 8 --rounds 2 --seed 3 --pick random --target random --out "$TEMP/loveletter-premium"
 ```
 
 | option | effect |
@@ -40,8 +42,11 @@ PYTHONIOENCODING=utf-8 .venv/Scripts/python .claude/skills/run-loveletter/driver
 | `--rounds N` | play N rounds (1 by default), clicking "New round" between them; stops at the end of the game |
 | `--seed N` | seeds the shuffle, the AI and the driver: the same seed replays the same run, line for line |
 | `--pick smart\|left\|right\|random` | card to click; `smart` (default) never plays the Princess and otherwise plays the lower card. The Countess is always played when forced |
-| `--guess 2-8` | card named in the Guard dialog (random by default) |
-| `--target ai\|self` | button clicked in the Prince dialog (`ai` by default) |
+| `--guess NAME` | card whose value is named in the Guard / Bishop dialog (`baron`, `spy`...; random by default and when that card is not in the edition) |
+| `--target ai\|self\|random` | button clicked in the "Choose a player" dialogs: the first AI offered (default), "Yourself" when offered (Prince, Cardinal), or random |
+| `--keep high\|first` | card kept in the Chancellor dialog: the highest value (default) or the card already in hand |
+| `--edition classic\|2019\|premium` | edition, set like the footer's "Edition" list before a "Restart" |
+| `--players N` | number of players, you included; kept in the edition's range (classic 2-4, 2019 2-6, premium 5-8) |
 | `--out DIR` | screenshot folder, `%TEMP%\loveletter-run` by default. **Its `*.png` are deleted at start** |
 
 - stdout tells the story: `Turn N: hand [...]`, `clicking <card>`, every
@@ -55,10 +60,14 @@ PYTHONIOENCODING=utf-8 .venv/Scripts/python .claude/skills/run-loveletter/driver
 
 For another scenario, subclass or copy `Driver`: `shot(name, widget)`,
 `choose(cards)`, `answer_dialogs()` and `step()` are the pieces. The driver
-relies on the UI's structure: dialog titles `Guard` / `Prince`, Guard options
-starting with the value (`"4 · Handmaid ..."`), Prince options in the order
-AI then yourself, `card_buttons` holders laid out as `[caption, card frame]`,
-and `new_button`. Update the driver when you change those in `LoveLetter.py`.
+relies on the UI's structure: dialog titles `Guard` / `Bishop` (value),
+`Choose a player — <Card>` (target) and `Chancellor`; value options reading
+`"<value> · <Name> / <Name>  —  ..."` (matched by name, since the value depends
+on the edition); target options naming the AIs first, then `Yourself...` and
+`Nobody else`; Chancellor options ending with `(<value>)` and no Cancel button
+(the driver skips any button labelled `Cancel`); `card_buttons` holders laid
+out as `[caption, card frame]`; `new_button`; `edition_var` / `players_var` /
+`_update_players_box()` for the settings. Update the driver when you change those in `LoveLetter.py`.
 
 ## Run (human)
 
@@ -74,7 +83,7 @@ A 1180x800 window opens. Close it to quit.
 python -m unittest
 ```
 
-24 tests, about 20 s; they open a hidden Tk window.
+57 tests, about 30 s; they open a hidden Tk window.
 
 ## Gotchas
 
@@ -105,6 +114,9 @@ python -m unittest
   window is 800 high so it fits, and its footer is packed first so the
   buttons never get cut. Check the bottom buttons in the screenshots after a
   layout change.
+- **With several AIs, a round can end without you.** Once you are knocked
+  out, the AIs play on (0.9 s each) and the driver just waits; with eight
+  players a round takes about 20 s.
 - Keyboard shortcuts (`1`, `2`, `Enter`, `F1`) are not driven: generated key
   events need the window to have focus, which it doesn't get behind the
   terminal.

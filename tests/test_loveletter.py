@@ -43,15 +43,13 @@ class GameTestCase(unittest.TestCase):
     def setup_round(self, human, drawn, ai, deck, face_up=(1, 1, 1), reserve=2):
         """Human turn with a chosen deal (deck: the last card is drawn first)."""
         g = self.game
+        g._reset_round_state()
         g.round_finished = False
         g.round_number = 1
         g.deck = list(deck)
         g.reserve = reserve
         g.face_up = list(face_up)
         g.hands = {HUMAN: [human], AI: [ai]}
-        g.discards = {HUMAN: [], AI: []}
-        g.protected = {HUMAN: False, AI: False}
-        g.ai_known = None
         g.log = []
         g.human_drawn = drawn
         g.current = HUMAN
@@ -93,7 +91,7 @@ class HumanCardTests(GameTestCase):
     def test_prince_on_yourself_draws_a_new_card(self):
         self.setup_round(human=3, drawn=5, ai=2, deck=[1, 1, 4])
         self.game.current = HUMAN
-        with mock.patch.object(self.game, "ask_prince_target", return_value=HUMAN), \
+        with mock.patch.object(self.game, "ask_target", return_value=HUMAN), \
                 mock.patch.object(self.game, "_start_ai_turn"):
             self.game.play_human(1)
         self.assertEqual(self.game.discards[HUMAN], [5, 3])
@@ -101,7 +99,7 @@ class HumanCardTests(GameTestCase):
 
     def test_prince_with_empty_deck_takes_the_set_aside_card(self):
         self.setup_round(human=3, drawn=5, ai=2, deck=[], reserve=7)
-        with mock.patch.object(self.game, "ask_prince_target", return_value=AI):
+        with mock.patch.object(self.game, "ask_target", return_value=AI):
             self.game.play_human(1)
         self.assertEqual(self.game.discards[AI], [2])
         self.assertIsNone(self.game.reserve)
@@ -111,7 +109,7 @@ class HumanCardTests(GameTestCase):
     def test_prince_cannot_target_protected_ai(self):
         self.setup_round(human=3, drawn=5, ai=2, deck=[1, 1, 4])
         self.game.protected[AI] = True
-        with mock.patch.object(self.game, "ask_prince_target") as ask, \
+        with mock.patch.object(self.game, "ask_target") as ask, \
                 mock.patch.object(self.game, "_start_ai_turn"):
             self.game.play_human(1)
         ask.assert_not_called()
@@ -120,7 +118,7 @@ class HumanCardTests(GameTestCase):
 
     def test_prince_making_ai_discard_the_princess_wins(self):
         self.setup_round(human=3, drawn=5, ai=8, deck=[1, 1])
-        with mock.patch.object(self.game, "ask_prince_target", return_value=AI):
+        with mock.patch.object(self.game, "ask_target", return_value=AI):
             self.game.play_human(1)
         self.assertEqual(self.game.scores, {HUMAN: 1, AI: 0})
 
@@ -149,34 +147,34 @@ class HumanCardTests(GameTestCase):
         with mock.patch.object(self.game, "_start_ai_turn"):
             self.game.play_human(1)
         self.assertFalse(self.game.round_finished)
-        self.assertEqual(self.game.ai_known, 4)
+        self.assertEqual(self.game.known[AI][HUMAN], 4)
 
     def test_king_swaps_and_the_ai_remembers(self):
         self.setup_round(human=2, drawn=6, ai=5, deck=[1, 1])
         with mock.patch.object(self.game, "_start_ai_turn"):
             self.game.play_human(1)
         self.assertEqual(self.game.hands, {HUMAN: [5], AI: [2]})
-        self.assertEqual(self.game.ai_known, 5)
+        self.assertEqual(self.game.known[AI][HUMAN], 5)
 
 
 class AiTests(GameTestCase):
     def test_ai_prince_does_not_target_protected_human(self):
         self.setup_round(human=8, drawn=None, ai=5, deck=[1, 1, 4])
         self.game.protected[HUMAN] = True
-        _score, _guess, target = self.game._score_ai_card(5, 4, None, True, {}, 1)
+        _score, _guess, target = self.game._score_move(AI, 5, 4, {}, 1)
         self.assertEqual(target, AI)
         self.game._apply_effect(AI, 5, target=HUMAN)  # Even if asked, protection redirects it
         self.assertEqual(self.game.hands[HUMAN], [8])
 
     def test_ai_guard_uses_known_card(self):
         self.setup_round(human=6, drawn=None, ai=1, deck=[2, 2])
-        self.game.ai_known = 6
+        self.game.known[AI][HUMAN] = 6
         index, guess, _target = self.game._choose_ai_move([1, 4])
         self.assertEqual((index, guess), (0, 6))
 
     def test_ai_avoids_losing_baron(self):
         self.setup_round(human=6, drawn=None, ai=3, deck=[2, 2])
-        self.game.ai_known = 7
+        self.game.known[AI][HUMAN] = 7
         index, _guess, _target = self.game._choose_ai_move([3, 2])
         self.assertEqual(index, 1)
 
@@ -221,12 +219,286 @@ class RoundTests(GameTestCase):
         self.assertEqual(self.game.round_number, 1)
 
 
+class Edition2019Tests(GameTestCase):
+    """2019 edition: Spy (0) and Chancellor (6), King 7, Countess 8, Princess 9."""
+
+    def setUp(self):
+        super().setUp()
+        self.game._set_edition("2019")
+
+    def test_values_start_at_zero_with_the_spy(self):
+        ranks = self.game.ranks
+        self.assertEqual(self.game._by_rank(self.game.card_counts)[0], ll.SPY)
+        self.assertEqual([ranks[c] for c in (ll.CHANCELLOR, ll.KING, ll.COUNTESS, ll.PRINCESS)], [6, 7, 8, 9])
+        self.assertEqual(sum(self.game.card_counts.values()), 21)
+        self.assertEqual(ll.card_text(ll.KING, ranks), "King (7)")
+
+    def test_baron_compares_2019_values(self):
+        # Classic values would make the Chancellor (9) beat the King (6).
+        self.setup_round(human=ll.CHANCELLOR, drawn=3, ai=ll.KING, deck=[1, 1])
+        self.game.play_human(1)
+        self.assertEqual(self.game.scores, {HUMAN: 0, AI: 1})
+
+    def test_empty_deck_compares_2019_values(self):
+        self.setup_round(human=ll.CHANCELLOR, drawn=None, ai=ll.KING, deck=[])
+        self.game.discards = {HUMAN: [ll.SPY], AI: [ll.SPY]}
+        self.game._compare_hands()
+        self.assertEqual(self.game.scores, {HUMAN: 0, AI: 1})
+
+    def test_chancellor_keeps_one_card_and_puts_two_at_the_bottom(self):
+        self.setup_round(human=2, drawn=ll.CHANCELLOR, ai=3, deck=[1, 4, 5])
+        self.game.known[AI][HUMAN] = 2
+        with mock.patch.object(self.game, "ask_chancellor_keep", return_value=1) as ask,                 mock.patch.object(self.game, "_start_ai_turn"):
+            self.game.play_human(1)
+        ask.assert_called_once_with([2, 5, 4])
+        self.assertEqual(self.game.hands[HUMAN], [5])
+        self.assertEqual(self.game.deck, [2, 4, 1])  # Drawn from the end: 2 and 4 are at the bottom
+        self.assertNotIn(HUMAN, self.game.known[AI])
+
+    def test_chancellor_with_one_card_left(self):
+        self.setup_round(human=2, drawn=ll.CHANCELLOR, ai=3, deck=[4])
+        with mock.patch.object(self.game, "ask_chancellor_keep", return_value=None),                 mock.patch.object(self.game, "_start_ai_turn"):
+            self.game.play_human(1)
+        self.assertEqual(self.game.hands[HUMAN], [2])  # Closing the dialog keeps the card in hand
+        self.assertEqual(self.game.deck, [4])
+
+    def test_ai_chancellor_keeps_the_highest_value(self):
+        self.assertEqual(self.game._choose_ai_chancellor_keep([ll.CHANCELLOR, ll.KING, 2]), 1)
+
+    def test_guard_can_name_the_spy(self):
+        self.setup_round(human=4, drawn=1, ai=ll.SPY, deck=[2, 3])
+        with mock.patch.object(self.game, "ask_guard_guess", return_value=ll.SPY):
+            self.game.play_human(1)
+        self.assertEqual(self.game.scores, {HUMAN: 1, AI: 0})
+        self.assertIn(self.game.ranks[ll.SPY], self.game._guessable())
+
+    def test_only_spy_still_in_gains_a_token(self):
+        self.setup_round(human=2, drawn=None, ai=ll.KING, deck=[])
+        self.game.discards = {HUMAN: [ll.SPY], AI: [3]}
+        self.game._compare_hands()
+        self.assertEqual(self.game.scores, {HUMAN: 1, AI: 1})
+
+    def test_no_spy_token_when_knocked_out_or_both_played_one(self):
+        self.setup_round(human=2, drawn=None, ai=3, deck=[])
+        self.game.discards = {HUMAN: [ll.SPY], AI: []}
+        self.game._eliminate(HUMAN, "out")
+        self.assertEqual(self.game.scores, {HUMAN: 0, AI: 1})
+        self.setup_round(human=2, drawn=None, ai=3, deck=[])
+        self.game.discards = {HUMAN: [ll.SPY], AI: [ll.SPY]}
+        self.game._compare_hands()
+        self.assertEqual(self.game.scores, {HUMAN: 0, AI: 2})
+
+    def test_game_ends_at_six_tokens(self):
+        self.game.scores = {HUMAN: 5, AI: 0}
+        self.assertFalse(self.game._match_over())
+        self.game.scores = {HUMAN: 6, AI: 0}
+        self.assertTrue(self.game._match_over())
+
+
+class MultiplayerTests(GameTestCase):
+    """More than two players: seats, targets, knock-outs and shared rounds."""
+
+    def setUp(self):
+        super().setUp()
+        self.game._set_edition("2019", 4)
+        self.game._reset_round_state()
+        self.ai2, self.ai3 = ll.AI_PLAYERS[1], ll.AI_PLAYERS[2]
+
+    def deal(self, human, drawn, ais, deck):
+        g = self.game
+        g.round_finished = False
+        g.round_number = 1
+        g.deck, g.reserve = list(deck), 2
+        g.hands = {HUMAN: [human], **{p: [c] for p, c in zip(g.players[1:], ais)}}
+        g.human_drawn, g.current, g.busy = drawn, HUMAN, False
+
+    def test_players_and_target_score(self):
+        g = self.game
+        self.assertEqual(g.players, [HUMAN, AI, self.ai2, self.ai3])
+        self.assertEqual(g.target_score, 4)
+        g._set_edition("classic", 6)  # Out of range: kept to the classic maximum
+        self.assertEqual(len(g.players), 4)
+        g._set_edition("premium", 2)
+        self.assertEqual((len(g.players), g.target_score), (5, 3))
+
+    def test_no_face_up_cards_with_more_than_two_players(self):
+        g = self.game
+        g.round_finished = True
+        with mock.patch.object(g, "_start_turn"):
+            g.new_round()
+        self.assertEqual(g.face_up, [])
+        self.assertEqual(len(g.deck), 21 - 1 - 4)
+
+    def test_guard_asks_the_target_then_knocks_out_without_ending_the_round(self):
+        self.deal(human=4, drawn=1, ais=[3, 6, 2], deck=[2, 2, 3, 3, 4])
+        with mock.patch.object(self.game, "ask_target", return_value=self.ai2) as ask, \
+                mock.patch.object(self.game, "ask_guard_guess", return_value=7), \
+                mock.patch.object(self.game, "_start_ai_turn") as ai_turn:
+            self.game.play_human(1)
+        self.assertEqual(ask.call_args.args[1], [AI, self.ai2, self.ai3])
+        self.assertEqual(self.game.out, {self.ai2})
+        self.assertFalse(self.game.round_finished)
+        ai_turn.assert_called_once_with(AI)
+
+    def test_knocked_out_players_are_skipped(self):
+        g = self.game
+        g.out = {AI}
+        self.assertEqual(g._next_active(HUMAN), self.ai2)
+        self.assertEqual(g._next_active(self.ai3), HUMAN)
+        self.assertNotIn(AI, g._targets(HUMAN, ll.GUARD))
+
+    def test_last_player_standing_wins_the_round(self):
+        self.deal(human=4, drawn=1, ais=[3, 6, 2], deck=[2, 2])
+        g = self.game
+        g.out = {AI, self.ai3}
+        g._eliminate(HUMAN, "out")
+        self.assertTrue(g.round_finished)
+        self.assertEqual(g.scores[self.ai2], 1)
+        self.assertEqual(g.next_starter, self.ai2)
+
+    def test_tied_players_all_score_in_the_2019_edition(self):
+        self.deal(human=5, drawn=None, ais=[5, 2, 5], deck=[])
+        g = self.game
+        g.discards[HUMAN], g.discards[self.ai3] = [3], [1, 2]
+        g._compare_hands()
+        self.assertEqual([g.scores[p] for p in g.players], [1, 0, 0, 1])
+        self.assertEqual(g.next_starter, HUMAN)
+
+    def test_king_between_two_ais_moves_what_the_others_knew(self):
+        self.deal(human=4, drawn=None, ais=[6, 3, 2], deck=[1])
+        g = self.game
+        g.known[HUMAN][self.ai2] = 3
+        g._king(AI, self.ai2)
+        self.assertEqual((g.hands[AI], g.hands[self.ai2]), ([3], [6]))
+        self.assertEqual(g.known[HUMAN], {AI: 3})
+        self.assertEqual(g.known[AI][self.ai2], 6)
+
+    def test_ai_targets_the_player_it_knows(self):
+        self.deal(human=4, drawn=None, ais=[1, 3, 2], deck=[1, 1])
+        self.game.known[AI][self.ai3] = ll.PRINCESS
+        index, guess, target = self.game._choose_ai_move([ll.GUARD, 3], AI)
+        self.assertEqual((index, guess, target), (0, 9, self.ai3))
+
+    def test_ais_finish_the_round_when_you_are_out(self):
+        self.deal(human=ll.PRINCESS, drawn=4, ais=[3, 6, 2], deck=[1, 2, 3, 4, 5, 1, 2])
+        self.game.play_human(0)  # The Princess: you are out, the AIs play on (synchronously here)
+        self.assertIn(HUMAN, self.game.out)
+        self.assertTrue(self.game.round_finished)
+
+
+class PremiumTests(GameTestCase):
+    """Premium edition, five players."""
+
+    def setUp(self):
+        super().setUp()
+        self.game._set_edition("premium", 5)
+        self.game._reset_round_state()
+        self.ais = ll.AI_PLAYERS[:4]
+
+    def deal(self, human, drawn, ais, deck=(1, 1, 1, 1)):
+        g = self.game
+        g.round_finished = False
+        g.round_number = 1
+        g.deck, g.reserve = list(deck), 2
+        g.hands = {HUMAN: [human], **{p: [c] for p, c in zip(self.ais, ais)}}
+        g.human_drawn, g.current, g.busy = drawn, HUMAN, False
+
+    def play(self, index=1, targets=(AI,), guess=None):
+        answers = iter(targets)
+        with mock.patch.object(self.game, "ask_target", side_effect=lambda *_a, **_k: next(answers)), \
+                mock.patch.object(self.game, "ask_guard_guess", return_value=guess), \
+                mock.patch.object(self.game, "_start_ai_turn"):
+            self.game.play_human(index)
+
+    def test_deck_and_values(self):
+        g = self.game
+        self.assertEqual(sum(g.card_counts.values()), 32)
+        self.assertEqual(g.card_counts[ll.GUARD], 8)
+        self.assertEqual(g.ranks[ll.BISHOP], 9)
+        self.assertIn(0, g._guessable())  # The Guard can name the Assassin and the Jester
+
+    def test_guard_names_a_value_shared_by_two_cards(self):
+        self.deal(human=4, drawn=ll.GUARD, ais=[ll.CARDINAL, 3, 3, 3])
+        self.play(guess=2)
+        self.assertIn(AI, self.game.out)
+
+    def test_guard_on_the_assassin_knocks_out_its_player(self):
+        self.deal(human=4, drawn=ll.GUARD, ais=[ll.ASSASSIN, 3, 3, 3], deck=[1, 1, 5])
+        self.play(guess=7)
+        self.assertIn(HUMAN, self.game.out)
+        self.assertEqual(self.game.discards[AI], [ll.ASSASSIN])
+        self.assertEqual(self.game.hands[AI], [5])
+
+    def test_dowager_queen_knocks_out_the_higher_card(self):
+        self.deal(human=2, drawn=ll.DOWAGER, ais=[ll.KING, 3, 3, 3])
+        self.play()
+        self.assertEqual(self.game.out, {AI})  # Your Priest (2) against the King (6): the King is out
+
+    def test_bishop_gains_a_token_and_the_round_goes_on(self):
+        self.deal(human=4, drawn=ll.BISHOP, ais=[ll.KING, 3, 3, 3], deck=[1, 1, 5])
+        self.play(guess=6)
+        self.assertEqual(self.game.scores[HUMAN], 1)
+        self.assertFalse(self.game.round_finished)
+        self.assertEqual(self.game.hands[AI], [ll.KING])  # The AI keeps a high card
+
+    def test_bishop_loses_to_the_princess_and_counts_add_one(self):
+        g = self.game
+        self.deal(human=ll.BISHOP, drawn=None, ais=[ll.PRINCESS, 1, 1, 1], deck=[])
+        g.out = set(self.ais[1:])
+        g._compare_hands()
+        self.assertEqual(g.scores[AI], 1)
+        g._reset_round_state()
+        self.deal(human=ll.COUNTESS, drawn=None, ais=[ll.PRINCESS, 1, 1, 1], deck=[])
+        g.out = set(self.ais[1:])
+        g.discards[HUMAN] = [ll.COUNT, ll.COUNT]
+        g._compare_hands()
+        self.assertEqual(g.scores[HUMAN], 1)  # 7 + 2 Counts beats the Princess (8)
+
+    def test_constable_gives_a_token_when_knocked_out(self):
+        self.deal(human=4, drawn=None, ais=[3, 3, 3, 3])
+        g = self.game
+        g.discards[AI] = [ll.CONSTABLE]
+        g._eliminate(AI, "out")
+        self.assertEqual(g.scores[AI], 1)
+
+    def test_jester_token_pays_when_its_holder_wins(self):
+        self.deal(human=4, drawn=None, ais=[3, 3, 3, 3])
+        g = self.game
+        g._apply_effect(HUMAN, ll.JESTER, target=AI)
+        self.assertEqual(g.jester, (HUMAN, AI))
+        g.out = set(self.ais[1:])
+        g._eliminate(HUMAN, "out")
+        self.assertEqual((g.scores[AI], g.scores[HUMAN]), (1, 1))
+
+    def test_sycophant_forces_the_next_target(self):
+        self.deal(human=4, drawn=None, ais=[3, 3, 3, 3])
+        g = self.game
+        g._apply_effect(AI, ll.SYCOPHANT, target=self.ais[2])
+        self.assertEqual(g._targets(HUMAN, ll.PRIEST), [self.ais[2]])
+        g._apply_effect(HUMAN, ll.PRIEST, target=AI)  # Redirected to the Sycophant's choice
+        self.assertEqual(g.known[HUMAN], {self.ais[2]: 3})
+        self.assertIsNone(g.forced)
+
+    def test_cardinal_swaps_two_other_players_and_looks(self):
+        self.deal(human=4, drawn=ll.CARDINAL, ais=[ll.KING, 3, 3, 1])
+        self.play(targets=[AI, self.ais[3]])
+        self.assertEqual((self.game.hands[AI], self.game.hands[self.ais[3]]), ([1], [ll.KING]))
+        self.assertEqual(self.game.known[HUMAN], {AI: 1})
+
+    def test_baroness_looks_at_two_hands(self):
+        self.deal(human=4, drawn=ll.BARONESS, ais=[ll.KING, 3, 5, 1])
+        self.play(targets=[AI, self.ais[2]])
+        self.assertEqual(self.game.known[HUMAN], {AI: ll.KING, self.ais[2]: 5})
+
+
 class SimulationTests(GameTestCase):
-    """Random games: no crash, and all 16 cards stay accounted for."""
+    """Random games: no crash, and every card of the deck stays accounted for."""
 
     def cards_in_play(self):
         g = self.game
-        cards = g.deck + g.face_up + g.hands[HUMAN] + g.hands[AI] + g.discards[HUMAN] + g.discards[AI]
+        cards = g.deck + g.face_up
+        for p in g.players:
+            cards += g.hands[p] + g.discards[p]
         if g.reserve is not None:
             cards.append(g.reserve)
         if g.human_drawn is not None:
@@ -238,26 +510,53 @@ class SimulationTests(GameTestCase):
         with mock.patch.object(self.game, "refresh"):
             self.play_random_games(games=30, seed=1234)
 
+    def test_random_games_2019_edition(self):
+        self.game.edition_var.set(ll.EDITIONS["2019"]["name"])  # Applied by restart()
+        with mock.patch.object(self.game, "refresh"):
+            self.play_random_games(games=20, seed=2019)
+
+    def test_random_games_with_more_players(self):
+        with mock.patch.object(self.game, "refresh"):
+            for edition, players in (("classic", 4), ("2019", 6)):
+                self.game.edition_var.set(ll.EDITIONS[edition]["name"])
+                self.game.players_var.set(players)
+                self.play_random_games(games=8, seed=players)
+
+    def test_random_games_premium_edition(self):
+        self.game.edition_var.set(ll.EDITIONS["premium"]["name"])
+        with mock.patch.object(self.game, "refresh"):
+            for players in (5, 8):
+                self.game.players_var.set(players)
+                self.play_random_games(games=8, seed=players)
+
     def test_random_game_with_rendering(self):
         self.play_random_games(games=1, seed=99)
+        # Several AI panels, knocked-out players and the Premium cards on screen
+        self.game.edition_var.set(ll.EDITIONS["premium"]["name"])
+        self.game.players_var.set(5)
+        self.play_random_games(games=1, seed=5)
 
     def play_random_games(self, games, seed):
         rng = random.Random(seed)
         random.seed(seed)
         g = self.game
-        g.ask_guard_guess = lambda _cards: rng.choice(ll.GUESSABLE)
-        g.ask_prince_target = lambda _kept: rng.choice([HUMAN, AI])
+        g.ask_guard_guess = lambda _cards, _card, _target: rng.choice(g._guessable())
+        g.ask_target = lambda _card, targets, *_a, optional=False, **_k: rng.choice(
+            targets + (["none"] if optional else []))
+        g.ask_chancellor_keep = lambda cards: rng.randrange(len(cards))
         for _game in range(games):
             g.restart()
-            while not g._match_over():
+            while True:
                 for _turn in range(40):
-                    self.assertEqual(self.cards_in_play(), Counter(ll.CARD_COUNTS))
+                    self.assertEqual(self.cards_in_play(), Counter(g.card_counts))
                     if g.round_finished:
                         break
                     self.assertEqual(g.current, HUMAN)
                     g.play_human(rng.randrange(2))
                 else:
                     self.fail("the round never ended")
+                if g._match_over():
+                    break  # new_round() would start another game
                 g.new_round()
 
 

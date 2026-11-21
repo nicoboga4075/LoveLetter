@@ -6,8 +6,8 @@ card, <Button-1> to play it, ttk.Button.invoke() for the Guard / Prince dialogs.
 
 Usage (from the repository root, with the venv's python):
     .venv/Scripts/python .claude/skills/run-loveletter/driver.py [--rounds 1] [--seed 7]
-        [--pick smart|left|right|random] [--guess 2-8] [--target ai|self]
-        [--out DIR] [--launch-only]
+        [--pick smart|left|right|random] [--guess CARD] [--target ai|self]
+        [--keep high|first] [--edition classic|2019|premium] [--players N] [--out DIR] [--launch-only]
 """
 import argparse, ctypes, os, random, sys, tempfile, tkinter as tk
 import ctypes.wintypes as wt
@@ -67,6 +67,14 @@ class Driver:
 
         self.root = tk.Tk()
         self.game = ll.LoveLetterGame(self.root)
+        if args.edition != "classic" or args.players:
+            # The edition and the number of players apply from a new game, like the footer's boxes
+            self.game.edition_var.set(ll.EDITIONS[args.edition]["name"])
+            self.game._update_players_box()
+            if args.players:
+                self.game.players_var.set(args.players)
+                self.game._update_players_box()  # Keeps the number in the edition's range
+            self.game.restart()
 
     def _box(self, kind):
         def box(title, message, **_):
@@ -89,30 +97,47 @@ class Driver:
     def answer_dialogs(self):
         """Poll for the Guard / Prince dialogs (they block in wait_window)."""
         for dialog in [w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel)]:
-            buttons = [b for b in dialog.winfo_children() if isinstance(b, ttk.Button)][:-1]  # minus Cancel
+            buttons = [b for b in dialog.winfo_children()
+                       if isinstance(b, ttk.Button) and b.cget("text") != "Cancel"]
             self.shot(f"dialog_{dialog.title()}", dialog)
-            if dialog.title() == "Guard":
-                wanted = self.a.guess or self.rng.choice(ll.GUESSABLE)
-                button = next(b for b in buttons if b.cget("text").startswith(f"{wanted} "))
-            else:  # Prince: "The AI" first, "Yourself" second
-                button = buttons[0 if self.a.target == "ai" else 1]
+            if dialog.title() in ("Guard", "Bishop"):
+                # Options read "<value> · <name> / <name>  —  <n> unseen"; the value depends on the edition
+                def names(b):
+                    return [n.strip().lower() for n in b.cget("text").split("·", 1)[1].split("—")[0].split("/")]
+                matching = [b for b in buttons if self.a.guess in names(b)] if self.a.guess else []
+                button = matching[0] if matching else self.rng.choice(buttons)
+            elif dialog.title().startswith("Choose a player"):
+                # One button per player ("The AI" / "AI 2"...), then "Yourself..." (Prince, Cardinal)
+                # and "Nobody else" (second player of the Baroness)
+                others = [b for b in buttons if not b.cget("text").startswith(("Yourself", "Nobody"))]
+                mine = [b for b in buttons if b.cget("text").startswith("Yourself")]
+                if self.a.target == "self" and mine:
+                    button = mine[0]
+                elif self.a.target == "random":
+                    button = self.rng.choice(buttons)
+                else:
+                    button = (others or buttons)[0]
+            elif dialog.title() == "Chancellor":  # "Keep the <name> (<value>)", card in hand first
+                ranks = [int(b.cget("text").rsplit("(", 1)[1].rstrip(")")) for b in buttons]
+                button = buttons[0] if self.a.keep == "first" else buttons[ranks.index(max(ranks))]
             log(f"[dialog] {dialog.title()}: {button.cget('text')}")
             button.invoke()
         self.root.after(200, self.answer_dialogs)
 
     def choose(self, cards):
         if self.game._must_play_countess(cards):
-            return cards.index(7)
+            return cards.index(ll.COUNTESS)
         if self.a.pick == "left":
             return 0
         if self.a.pick == "right":
             return 1
         if self.a.pick == "random":
             return self.rng.randrange(2)
-        # smart: never the Princess, otherwise play the lower card
-        if 8 in cards:
-            return 1 - cards.index(8)
-        return 0 if cards[0] <= cards[1] else 1
+        # smart: never the Princess, otherwise play the lower card (value of the edition)
+        if ll.PRINCESS in cards:
+            return 1 - cards.index(ll.PRINCESS)
+        ranks = self.game.ranks
+        return 0 if ranks[cards[0]] <= ranks[cards[1]] else 1
 
     def dialog_open(self):
         return any(isinstance(w, tk.Toplevel) for w in self.root.winfo_children())
@@ -124,7 +149,8 @@ class Driver:
         elif g.round_finished:
             self.rounds_done += 1
             self.shot("round_end")
-            log(f"Round {g.round_number} over. Score: you {g.scores[ll.HUMAN]} — {g.scores[ll.AI]} AI")
+            log(f"Round {g.round_number} over. Score: "
+                + ", ".join(f"{g._label(p)} {g.scores[p]}" for p in g.players))
             if self.rounds_done >= self.a.rounds:
                 return self.quit()
             if g._match_over():
@@ -132,7 +158,7 @@ class Driver:
                 return self.quit()
             log('Clicking "New round"')
             g.new_button.invoke()
-        elif g.current == ll.HUMAN and not g.busy:
+        elif g.current == ll.HUMAN and not g.busy and g.human_drawn is not None:
             cards = [g.hands[ll.HUMAN][0], g.human_drawn]
             index = self.choose(cards)
             holder = g.card_buttons.winfo_children()[index]
@@ -166,8 +192,18 @@ def main():
     p.add_argument("--seed", type=int, help="seed the shuffle and the driver's choices to replay a deal")
     p.add_argument("--pick", choices=("smart", "left", "right", "random"), default="smart",
                    help="which card to play (smart: never the Princess, else the lower card)")
-    p.add_argument("--guess", type=int, choices=ll.GUESSABLE, help="card named with the Guard (random by default)")
-    p.add_argument("--target", choices=("ai", "self"), default="ai", help="target of the Prince")
+    p.add_argument("--guess", type=str.lower, choices=[ll.card_name(c).lower() for c in ll.CARD_INFO if c != ll.GUARD],
+                   help="card whose value is named with the Guard or the Bishop (random by default, "
+                        "and when the card is not in the edition)")
+    p.add_argument("--target", choices=("ai", "self", "random"), default="ai",
+                   help="player chosen in the target dialogs: the first AI offered, yourself when offered, or random")
+    p.add_argument("--keep", choices=("high", "first"), default="high",
+                   help="card kept with the Chancellor: the highest value, or the card already in hand")
+    p.add_argument("--edition", choices=tuple(ll.EDITIONS), default="classic",
+                   help="classic: 16 cards, 2-4 players; 2019: 21 cards with the Spy and the Chancellor, "
+                        "2-6 players; premium: 32 cards, 5-8 players")
+    p.add_argument("--players", type=int, choices=range(2, 9),
+                   help="number of players, you included (2 by default, 5 for premium; kept in the edition's range)")
     p.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "loveletter-run"), help="screenshot folder")
     p.add_argument("--launch-only", action="store_true", help="screenshot the first turn, then quit")
     Driver(p.parse_args()).run()

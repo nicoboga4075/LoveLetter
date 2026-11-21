@@ -1,8 +1,11 @@
 """
 LOVE LETTER — Tkinter adaptation
 
-One human player against one AI.
-Classic rules with the 16-card deck (2-player variant).
+You against 1 to 7 AI players, with three editions:
+- Classic: the 16-card deck, 2 to 4 players;
+- 2019 edition: 21 cards with the Spy and the Chancellor, 2 to 6 players;
+- Premium: 32 cards with nine more roles, 5 to 8 players.
+With two players, three cards are removed face up at the start of each round.
 
 Run:
     python LoveLetter.py
@@ -25,31 +28,81 @@ except ImportError:  # winsound only exists on Windows: the game stays silent el
 # Cards and rules
 # ---------------------------------------------------------------------------
 
+# A card is identified by an id: its value in the classic deck for the eight
+# classic cards, 0 for the Spy, 9 for the Chancellor and 10 to 18 for the
+# Premium roles. Its value in the current edition (shown, compared, summed and
+# named by the Guard) comes from the edition's ranks.
+SPY, GUARD, PRIEST, BARON, HANDMAID, PRINCE, KING, COUNTESS, PRINCESS, CHANCELLOR = range(10)
+ASSASSIN, JESTER, CARDINAL, BARONESS, SYCOPHANT, COUNT, CONSTABLE, DOWAGER, BISHOP = range(10, 19)
+
 CARD_INFO = {
-    1: ("Guard", "Name a non-Guard card: if your opponent holds it, they are out."),
-    2: ("Priest", "Secretly look at your opponent's hand."),
-    3: ("Baron", "Compare hands with your opponent: the lower card is out."),
-    4: ("Handmaid", "You are protected until your next turn."),
-    5: ("Prince", "Choose a player (you included): they discard their hand and draw a new card."),
-    6: ("King", "Trade hands with your opponent."),
-    7: ("Countess", "Must be discarded if you also hold the King or the Prince."),
-    8: ("Princess", "If you discard her, you are out."),
+    SPY: ("Spy", "No effect. End of round: if you are the only one still in who played a Spy, gain a token."),
+    GUARD: ("Guard", "Name a value other than 1: if the chosen player's card has it, they are out."),
+    PRIEST: ("Priest", "Secretly look at another player's hand."),
+    BARON: ("Baron", "Compare hands with another player: the lower card is out."),
+    HANDMAID: ("Handmaid", "You are protected until your next turn."),
+    PRINCE: ("Prince", "Choose a player (you included): they discard their hand and draw a new card."),
+    KING: ("King", "Trade hands with another player."),
+    COUNTESS: ("Countess", "Must be discarded if you also hold the King or the Prince."),
+    PRINCESS: ("Princess", "If you discard her, you are out."),
+    CHANCELLOR: ("Chancellor", "Draw 2 cards, keep 1 of your 3 cards and put the others at the bottom of the deck."),
+    ASSASSIN: ("Assassin", "No effect. If a Guard chooses you, its player is out: you discard this card and draw."),
+    JESTER: ("Jester", "Choose another player: if they win the round, you gain a token."),
+    CARDINAL: ("Cardinal", "Two players (you included) trade hands, then you look at one of them."),
+    BARONESS: ("Baroness", "Secretly look at the hands of one or two other players."),
+    SYCOPHANT: ("Sycophant", "Choose a player: the next card played that chooses a player must choose them."),
+    COUNT: ("Count", "End of round: +1 to the card in your hand for each Count you discarded."),
+    CONSTABLE: ("Constable", "If it is among your discards when you are knocked out, gain a token."),
+    DOWAGER: ("Dowager Queen", "Compare hands with another player: the higher card is out."),
+    BISHOP: ("Bishop", "Name a value other than 1: if right, gain a token. Loses to the Princess."),
 }
 
-CARD_COUNTS = {1: 5, 2: 2, 3: 2, 4: 2, 5: 2, 6: 1, 7: 1, 8: 1}
-GUESSABLE = list(range(2, 9))  # The Guard cannot name a Guard
-FACE_UP_CARDS = 3  # 2-player variant: three cards removed face up at the start of each round
+# Cards whose effect chooses a player (protected players cannot be chosen).
+TARGETED = {GUARD, PRIEST, BARON, PRINCE, KING, JESTER, CARDINAL, BARONESS, SYCOPHANT, DOWAGER, BISHOP}
+SELF_TARGET = {PRINCE, CARDINAL}  # These two can also choose their own player
 
-TARGET_SCORE = 7  # Tokens of affection needed to win the game
-AI_DELAY_MS = 900  # Pause before the AI plays, so the player can follow
+CARD_COUNTS = {1: 5, 2: 2, 3: 2, 4: 2, 5: 2, 6: 1, 7: 1, 8: 1}  # Classic deck
+GUESSABLE = list(range(2, 9))  # Classic deck: the Guard cannot name a 1
+FACE_UP_CARDS = 3  # 2-player games: three cards removed face up at the start of each round
+TARGET_SCORE = 7  # Classic deck, 2 players: tokens of affection needed to win the game
+
+CLASSIC_RANKS = {card: card for card in range(9)}
+EDITIONS = {
+    # Values start at 1 without the Spy. "targets": tokens to win for each number of players.
+    "classic": {"name": "Classic", "counts": CARD_COUNTS, "ranks": CLASSIC_RANKS,
+                "targets": {2: 7, 3: 5, 4: 4}, "shared_draw": False},
+    # Values start at 0 with the Spy; the Chancellor is 6, so the King, the Countess
+    # and the Princess move up to 7, 8 and 9. Players tied at the end all score.
+    "2019": {"name": "2019 edition",
+             "counts": {SPY: 2, GUARD: 6, PRIEST: 2, BARON: 2, HANDMAID: 2, PRINCE: 2, CHANCELLOR: 2,
+                        KING: 1, COUNTESS: 1, PRINCESS: 1},
+             "ranks": {SPY: 0, GUARD: 1, PRIEST: 2, BARON: 3, HANDMAID: 4, PRINCE: 5, CHANCELLOR: 6,
+                       KING: 7, COUNTESS: 8, PRINCESS: 9},
+             "targets": {2: 6, 3: 5, 4: 4, 5: 3, 6: 3}, "shared_draw": True},
+    # The classic deck plus three Guards and nine roles, for 5 to 8 players
+    # (with 4 players or fewer, the Premium edition plays exactly like the classic deck).
+    "premium": {"name": "Premium",
+                "counts": {**CARD_COUNTS, GUARD: 8, ASSASSIN: 1, JESTER: 1, CARDINAL: 2, BARONESS: 2,
+                           SYCOPHANT: 2, COUNT: 2, CONSTABLE: 1, DOWAGER: 1, BISHOP: 1},
+                "ranks": {**CLASSIC_RANKS, ASSASSIN: 0, JESTER: 0, CARDINAL: 2, BARONESS: 3, SYCOPHANT: 4,
+                          COUNT: 5, CONSTABLE: 6, DOWAGER: 7, BISHOP: 9},
+                "targets": {5: 3, 6: 3, 7: 3, 8: 3}, "shared_draw": True},
+}
+AI_DELAY_MS = 900  # Pause before an AI plays, so the player can follow
 SIDE_WIDTH = 270  # Width of the side panel (cards left and history)
 
 HUMAN, AI = "human", "ai"
+AI_PLAYERS = [AI] + [f"ai{n}" for n in range(2, 8)]  # Seat order after the human
 
-CARD_COLORS = {1: "#e9e1d0", 2: "#dce8ef", 3: "#e9d9b9", 4: "#d8ead9",
-               5: "#f0d7b9", 6: "#e5d5ec", 7: "#f0cbd8", 8: "#f3d5d2"}
+CARD_COLORS = {SPY: "#d9d4e6", GUARD: "#e9e1d0", PRIEST: "#dce8ef", BARON: "#e9d9b9", HANDMAID: "#d8ead9",
+               PRINCE: "#f0d7b9", KING: "#e5d5ec", COUNTESS: "#f0cbd8", PRINCESS: "#f3d5d2",
+               CHANCELLOR: "#dfe3c8", ASSASSIN: "#cfcac6", JESTER: "#e8e2b4", CARDINAL: "#efc9c4",
+               BARONESS: "#e6dcc6", SYCOPHANT: "#d3e3e0", COUNT: "#e2d1bd", CONSTABLE: "#cfd8e8",
+               DOWAGER: "#e6cfe0", BISHOP: "#e9e6dc"}
 # Emblem drawn on each card (symbols, no artwork needed)
-CARD_EMBLEMS = {1: "⚔", 2: "☀", 3: "⚖", 4: "✿", 5: "♞", 6: "♚", 7: "❦", 8: "♛"}
+CARD_EMBLEMS = {SPY: "☾", GUARD: "⚔", PRIEST: "☀", BARON: "⚖", HANDMAID: "✿", PRINCE: "♞", KING: "♚",
+                COUNTESS: "❦", PRINCESS: "♛", CHANCELLOR: "✉", ASSASSIN: "☠", JESTER: "♣", CARDINAL: "✝",
+                BARONESS: "❀", SYCOPHANT: "♪", COUNT: "♜", CONSTABLE: "✪", DOWAGER: "♕", BISHOP: "♝"}
 CARD_BORDER = "#d7bd8b"
 CARD_BORDER_HOVER = "#ffcf5a"
 
@@ -60,6 +113,20 @@ FALLBACK_FONT = "Segoe UI"
 TITLE_FONT = "Georgia"
 EMBLEM_FONT = "Segoe UI Symbol"  # Has every emblem glyph; Tk substitutes a font elsewhere
 
+TARGET_PROMPTS = {
+    GUARD: "Whose card do you want to guess?",
+    PRIEST: "Whose hand do you want to look at?",
+    BARON: "Who do you compare hands with?",
+    PRINCE: "Who must discard their hand and draw a new card?",
+    KING: "Who do you trade hands with?",
+    JESTER: "Who do you think will win the round?",
+    CARDINAL: "First player who trades hands:",
+    BARONESS: "Whose hand do you want to look at?",
+    SYCOPHANT: "Who must the next card played choose?",
+    DOWAGER: "Who do you compare hands with? The higher card is out.",
+    BISHOP: "Whose card do you want to guess?",
+}
+
 
 def use_installed_font(root):
     """Keep Poppins if it is installed, otherwise switch to the fallback font (needs a Tk root)."""
@@ -68,23 +135,29 @@ def use_installed_font(root):
         FONT = FALLBACK_FONT
 
 
-def other(player):
-    return AI if player == HUMAN else HUMAN
-
-
 def card_name(card):
     return CARD_INFO[card][0]
 
 
-def card_text(card):
-    return f"{card_name(card)} ({card})"
+def card_text(card, ranks=CLASSIC_RANKS):
+    return f"{card_name(card)} ({ranks[card]})"
 
 
-def unseen_counts(visible):
-    """Copies of each value that are not among the `visible` cards."""
-    counts = Counter(CARD_COUNTS)
+def guessable(counts, ranks=CLASSIC_RANKS):
+    """Values the Guard can name: every value of the deck but 1."""
+    return sorted({ranks[card] for card in counts if ranks[card] != 1})
+
+
+def unseen_counts(visible, deck=None):
+    """Copies of each card of `deck` (the classic deck by default) not among the `visible` cards."""
+    counts = Counter(deck or CARD_COUNTS)
     counts.subtract(visible)
     return counts
+
+
+def player_range(edition):
+    targets = EDITIONS[edition]["targets"]
+    return min(targets), max(targets)
 
 
 # ---------------------------------------------------------------------------
@@ -95,25 +168,24 @@ class LoveLetterGame:
     def __init__(self, root):
         self.root = root
         use_installed_font(root)
-        self.scores = {HUMAN: 0, AI: 0}
         self.round_number = 0
         self.next_starter = HUMAN
         self.sound_enabled = tk.BooleanVar(value=True)
+        self.edition_var = tk.StringVar(value=EDITIONS["classic"]["name"])
+        self.players_var = tk.IntVar(value=2)
+        self.players = [HUMAN, AI]
+        self._set_edition("classic", 2)
         self._after_id = None
 
         # Round state, set by new_round().
-        self.deck, self.reserve, self.face_up = [], None, []
-        self.hands = {HUMAN: [], AI: []}
-        self.discards = {HUMAN: [], AI: []}
-        self.protected = {HUMAN: False, AI: False}
-        self.human_drawn = None
-        self.ai_known = None  # Human card the AI knows (Priest, King, Baron tie)
+        self._reset_round_state()
         self.current = "done"
         self.busy = True
         self.round_finished = True
         self.log = []
 
         self._build_ui()
+        self._build_opponents()
         self._bind_keys()
         self.new_round()
 
@@ -161,6 +233,18 @@ class LoveLetterGame:
         ttk.Button(footer, text="Rules (F1)", command=self.show_rules).pack(side="left", padx=8)
         ttk.Checkbutton(footer, text="Sounds", variable=self.sound_enabled).pack(side="left", padx=8)
         ttk.Button(footer, text="Restart", command=self.restart).pack(side="right")
+        # Edition and number of players: applied by "Restart", never in the middle of a game.
+        self.players_box = ttk.Combobox(footer, textvariable=self.players_var, state="readonly", width=3,
+                                        font=(FONT, 10))
+        self.players_box.pack(side="right", padx=(4, 12))
+        tk.Label(footer, text="Players", bg=FELT, fg="#f5e8cb", font=(FONT, 10, "bold")).pack(side="right")
+        self.edition_box = ttk.Combobox(footer, textvariable=self.edition_var, state="readonly", width=13,
+                                        values=[e["name"] for e in EDITIONS.values()], font=(FONT, 10))
+        self.edition_box.pack(side="right", padx=(4, 12))
+        tk.Label(footer, text="Edition", bg=FELT, fg="#f5e8cb", font=(FONT, 10, "bold")).pack(side="right")
+        self.edition_box.bind("<<ComboboxSelected>>", lambda _e: self._settings_changed())
+        self.players_box.bind("<<ComboboxSelected>>", lambda _e: self._settings_changed())
+        self._update_players_box()
 
         self.status = tk.Label(body, text="", bg=FELT, fg="#ffe6b8",
                                font=(FONT, 15, "bold"), wraplength=1100)
@@ -170,23 +254,27 @@ class LoveLetterGame:
         main = tk.Frame(body, bg=FELT)
         main.pack(side="left", fill="both", expand=True)
 
-        # Opponent area
-        ai_panel = tk.Frame(main, bg=PANEL, padx=18, pady=6,
-                            highlightthickness=2, highlightbackground="#4b8c75")
-        ai_panel.pack(fill="x", pady=2)
-        top_ai = tk.Frame(ai_panel, bg=PANEL)
-        top_ai.pack(fill="x")
-        tk.Label(top_ai, text="♛  OPPONENT / AI", bg=PANEL, fg="#f5d9ad",
+        # Opponents: one panel per AI, built by _build_opponents().
+        self.opponents = tk.Frame(main, bg=FELT)
+        self.opponents.pack(fill="x", pady=2)
+        self.opponent_widgets = {}
+
+        # Player area, packed before the board so that the board is what shrinks on a small screen
+        human_panel = tk.Frame(main, bg=HUMAN_PANEL, padx=18, pady=6,
+                               highlightthickness=2, highlightbackground="#a67a91")
+        human_panel.pack(side="bottom", fill="x", pady=2)
+        player_top = tk.Frame(human_panel, bg=HUMAN_PANEL)
+        player_top.pack(fill="x")
+        tk.Label(player_top, text="♥  YOUR HAND", bg=HUMAN_PANEL, fg="#ffe0e8",
                  font=(TITLE_FONT, 14, "bold")).pack(side="left")
-        self.ai_protection_label = tk.Label(top_ai, text="", bg=PANEL, fg="#a9f0d0",
-                                            font=(FONT, 10, "bold"))
-        self.ai_protection_label.pack(side="right")
-        self.ai_hand_label = tk.Label(top_ai, text="", bg=PANEL, fg="#f5f1df",
-                                      font=(FONT, 11))
-        self.ai_hand_label.pack(side="left", padx=24)
-        self.ai_discards_label = tk.Label(top_ai, text="", bg=PANEL, fg="#c5e1d4",
-                                          font=(FONT, 10))
-        self.ai_discards_label.pack(side="right", padx=16)
+        self.human_protection_label = tk.Label(player_top, text="", bg=HUMAN_PANEL,
+                                               fg="#a9f0d0", font=(FONT, 10, "bold"))
+        self.human_protection_label.pack(side="right")
+        self.human_discards_label = tk.Label(player_top, text="", bg=HUMAN_PANEL,
+                                             fg="#e4cddd", font=(FONT, 10))
+        self.human_discards_label.pack(side="right", padx=16)
+        self.card_buttons = tk.Frame(human_panel, bg=HUMAN_PANEL)
+        self.card_buttons.pack(fill="x", pady=(2, 0))
 
         # Central board: face-up cards, deck and discard piles.
         table = tk.Frame(main, bg=FELT_DARK, padx=18, pady=6,
@@ -210,22 +298,33 @@ class LoveLetterGame:
         self.discard_area = tk.Frame(table_cards, bg=FELT_DARK)
         self.discard_area.pack(side="right", expand=True, fill="both")
 
-        # Player area
-        human_panel = tk.Frame(main, bg=HUMAN_PANEL, padx=18, pady=6,
-                               highlightthickness=2, highlightbackground="#a67a91")
-        human_panel.pack(fill="x", pady=2)
-        player_top = tk.Frame(human_panel, bg=HUMAN_PANEL)
-        player_top.pack(fill="x")
-        tk.Label(player_top, text="♥  YOUR HAND", bg=HUMAN_PANEL, fg="#ffe0e8",
-                 font=(TITLE_FONT, 14, "bold")).pack(side="left")
-        self.human_protection_label = tk.Label(player_top, text="", bg=HUMAN_PANEL,
-                                               fg="#a9f0d0", font=(FONT, 10, "bold"))
-        self.human_protection_label.pack(side="right")
-        self.human_discards_label = tk.Label(player_top, text="", bg=HUMAN_PANEL,
-                                             fg="#e4cddd", font=(FONT, 10))
-        self.human_discards_label.pack(side="right", padx=16)
-        self.card_buttons = tk.Frame(human_panel, bg=HUMAN_PANEL)
-        self.card_buttons.pack(fill="x", pady=(2, 0))
+    def _build_opponents(self):
+        """One panel per AI, up to four per row (rebuilt when the number of players changes)."""
+        self._clear(self.opponents)
+        self.opponent_widgets = {}
+        ais = self.players[1:]
+        columns = min(len(ais), 4)
+        for column in range(4):
+            self.opponents.grid_columnconfigure(column, weight=1 if column < columns else 0,
+                                                uniform="opponent" if column < columns else "")
+        for i, player in enumerate(ais):
+            panel = tk.Frame(self.opponents, bg=PANEL, padx=12 if columns > 1 else 18, pady=3,
+                             highlightthickness=2, highlightbackground="#4b8c75")
+            panel.grid(row=i // columns, column=i % columns, sticky="nsew", padx=2, pady=2)
+            top = tk.Frame(panel, bg=PANEL)
+            top.pack(fill="x")
+            title = "♛  OPPONENT / AI" if columns == 1 else f"♛  {self._label(player).upper()}"
+            tk.Label(top, text=title, bg=PANEL, fg="#f5d9ad",
+                     font=(TITLE_FONT, 14 if columns == 1 else 11, "bold")).pack(side="left")
+            tokens = tk.Label(top, bg=PANEL, fg="#ffc7d1", font=(EMBLEM_FONT, 11))
+            tokens.pack(side="right")
+            status = tk.Label(top, bg=PANEL, fg="#a9f0d0" if columns > 1 else "#f5f1df",
+                              font=(FONT, 9, "bold") if columns > 1 else (FONT, 11))
+            status.pack(side="right" if columns > 1 else "left", padx=8 if columns > 1 else 24)
+            discards = tk.Label(panel, bg=PANEL, fg="#c5e1d4", font=(FONT, 9 if columns > 1 else 10),
+                                anchor="w")
+            discards.pack(fill="x")
+            self.opponent_widgets[player] = (panel, tokens, status, discards)
 
     def _build_side_panel(self, body):
         """Right column: copies of each card not seen yet, then the history of the game."""
@@ -235,19 +334,19 @@ class LoveLetterGame:
         side.pack_propagate(False)
         tk.Label(side, text="CARDS NOT SEEN", bg=FELT_DARK, fg="#b7d9c9",
                  font=(FONT, 9, "bold")).pack(anchor="w")
-        reference = tk.Frame(side, bg=FELT_DARK)
-        reference.pack(fill="x", pady=(2, 8))
-        self.reference_rows = {}  # value -> (emblem, name, count) labels, updated by _draw_reference
-        for value, (name, _effect) in CARD_INFO.items():
-            row = tk.Frame(reference, bg=FELT_DARK)
-            row.pack(fill="x")
-            labels = (tk.Label(row, text=CARD_EMBLEMS[value], width=2, font=(EMBLEM_FONT, 10)),
-                      tk.Label(row, text=f"{value} · {name}", font=(FONT, 9)),
-                      tk.Label(row, font=(FONT, 9, "bold")))
+        self.reference = tk.Frame(side, bg=FELT_DARK)
+        self.reference.pack(fill="x", pady=(2, 8))
+        self.reference_rows = {}  # card -> (row, (emblem, name, count) labels), see _draw_reference
+        for card in CARD_INFO:
+            row = tk.Frame(self.reference, bg=FELT_DARK)
+            labels = (tk.Label(row, text=CARD_EMBLEMS[card], width=2, font=(EMBLEM_FONT, 9)),
+                      tk.Label(row, font=(FONT, 8)),
+                      tk.Label(row, font=(FONT, 8, "bold")))
             for label, side_ in zip(labels, ("left", "left", "right")):
-                label.config(bg=FELT_DARK, fg="#f5e8cb")
+                label.config(bg=FELT_DARK, fg="#f5e8cb", pady=0)
                 label.pack(side=side_)
-            self.reference_rows[value] = labels
+            self.reference_rows[card] = (row, labels)
+        self._reference_edition = None  # Edition the rows are laid out for
         tk.Label(side, text="HISTORY", bg=FELT_DARK, fg="#b7d9c9",
                  font=(FONT, 9, "bold")).pack(anchor="w")
         box = tk.Frame(side, bg=FELT_DARK)
@@ -290,7 +389,7 @@ class LoveLetterGame:
                          highlightthickness=3 if command else 2,
                          highlightbackground=CARD_BORDER)
         frame.pack_propagate(False)
-        tk.Label(frame, text=str(card), bg=color, fg="#593d3a",
+        tk.Label(frame, text=str(self.ranks[card]), bg=color, fg="#593d3a",
                  font=(TITLE_FONT, 17 if compact else 22, "bold")).pack(anchor="nw", padx=7, pady=(4, 0))
         tk.Label(frame, text=card_name(card), bg=color, fg="#352b2b",
                  font=(TITLE_FONT, 10 if compact else 12, "bold"), wraplength=width - 10).pack(expand=True)
@@ -309,10 +408,11 @@ class LoveLetterGame:
                 widget.bind("<Leave>", lambda _e: frame.configure(highlightbackground=CARD_BORDER))
         return frame
 
-    def _choose(self, title, prompt, options):
+    def _choose(self, title, prompt, options, cancel=True):
         """Modal dialog: returns the value of the chosen option, or None if cancelled.
 
-        `options` is a list of (label, value) pairs.
+        `options` is a list of (label, value) pairs. Without `cancel`, there is no
+        Cancel button (closing the window still returns None).
         """
         dialog = tk.Toplevel(self.root)
         dialog.title(title)
@@ -329,7 +429,8 @@ class LoveLetterGame:
 
         for label, value in options:
             ttk.Button(dialog, text=label, command=lambda v=value: pick(v)).pack(fill="x", pady=2)
-        ttk.Button(dialog, text="Cancel", command=dialog.destroy).pack(fill="x", pady=(10, 0))
+        if cancel:
+            ttk.Button(dialog, text="Cancel", command=dialog.destroy).pack(fill="x", pady=(10, 0))
         dialog.bind("<Escape>", lambda _e: dialog.destroy())
         # Center the dialog over the game window.
         dialog.update_idletasks()
@@ -341,20 +442,45 @@ class LoveLetterGame:
         self.root.wait_window(dialog)
         return choice["value"]
 
-    def ask_guard_guess(self, own_cards):
-        """Card named by the human with the Guard (None if cancelled)."""
-        visible = self.face_up + self.discards[HUMAN] + self.discards[AI] + own_cards
-        left = unseen_counts(visible)
-        options = [(f"{v} · {card_name(v)}  —  {max(left[v], 0)} unseen", v)
-                   for v in GUESSABLE]
-        return self._choose("Guard", "Which card do you think the AI holds?", options)
+    def ask_guard_guess(self, own_cards, card=GUARD, target=AI):
+        """Value named by the human with the Guard or the Bishop (None if cancelled)."""
+        left = unseen_counts(self._seen_by(HUMAN, own_cards), self.card_counts)
+        options = []
+        for value in self._guessable():
+            cards = [c for c in self._by_rank(self.card_counts) if self.ranks[c] == value]
+            unseen = sum(max(left[c], 0) for c in cards)
+            names = " / ".join(card_name(c) for c in cards)
+            options.append((f"{value} · {names}  —  {unseen} unseen", value))
+        return self._choose(card_name(card), f"Which value do you think {self._name(target)} "
+                                             f"{self._verb(target, 'hold')}?", options)
 
-    def ask_prince_target(self, kept):
-        """Target of the human's Prince (None if cancelled)."""
-        return self._choose("Prince", "Who must discard their hand and draw a new card?", [
-            ("The AI", AI),
-            (f"Yourself (you discard your {card_text(kept)})", HUMAN),
-        ])
+    def ask_target(self, card, targets, kept=None, prompt=None, optional=False):
+        """Player chosen by the human for `card` among `targets` (None if cancelled).
+
+        With `optional`, a "Nobody else" button returns "none" (the Baroness's second player).
+        """
+        options = []
+        for player in targets:
+            if player != HUMAN:
+                label = self._label(player) if len(self.players) > 2 else "The AI"
+            elif card == PRINCE:
+                label = f"Yourself (you discard your {self._text(kept)})"
+            else:
+                label = "Yourself"
+            options.append((label, player))
+        if optional:
+            options.append(("Nobody else", "none"))
+        return self._choose(f"Choose a player — {card_name(card)}", prompt or TARGET_PROMPTS[card], options,
+                            cancel=not optional)
+
+    def ask_chancellor_keep(self, cards):
+        """Index of the card the human keeps with the Chancellor (None if the window is closed).
+
+        The Chancellor is already played: there is no Cancel button.
+        """
+        options = [(f"Keep the {self._text(card)}", i) for i, card in enumerate(cards)]
+        return self._choose("Chancellor", "Keep one card: the others go to the bottom of the deck.",
+                            options, cancel=False)
 
     def _sound(self, kind):
         if winsound is None or not self.sound_enabled.get():
@@ -367,18 +493,59 @@ class LoveLetterGame:
             pass
 
     def show_rules(self):
-        rules = "\n".join(f"{n} — {name}: {desc}" for n, (name, desc) in CARD_INFO.items())
+        count = len(self.players)
+        setup = ("one card is set aside face down and three are removed face up"
+                 if count == 2 else "one card is set aside face down")
+        rules = f"{EDITIONS[self.edition]['name']}, {sum(self.card_counts.values())} cards:\n" + "\n".join(
+            f"{self.ranks[card]} — {card_name(card)} (×{self.card_counts[card]}): {CARD_INFO[card][1]}"
+            for card in self._by_rank(self.card_counts))
+        draw = ("all the tied players score" if self.shared_draw else "nobody scores")
         messagebox.showinfo(
             "Love Letter rules",
+            f"{count} players. At the start of each round, {setup}. "
             "On your turn, draw a card, then play one of your two cards. "
-            "Its effect applies immediately. If you are knocked out, "
-            "your opponent wins the round.\n"
-            "When the deck runs out, the higher card wins. "
-            "On a tie, the higher total of discarded cards wins.\n"
+            "Its effect applies immediately; protected players cannot be chosen. "
+            "A knocked-out player is out until the end of the round.\n"
+            "The round ends when only one player is left, or when the deck runs out: "
+            f"then the higher card wins, then the higher total of discarded cards; if still tied, {draw}.\n"
             "The winner of a round starts the next one.\n\n"
-            + rules + f"\n\nThe first player to {TARGET_SCORE} tokens of affection wins the game.\n\n"
+            + rules + f"\n\nThe first player to {self.target_score} tokens of affection wins the game.\n\n"
             "Shortcuts: 1 / 2 play the left / right card, Enter starts the next round."
         )
+
+    # --- Names -------------------------------------------------------------
+
+    def _label(self, player):
+        """Short name: "You", "AI" (single opponent) or "AI 2"."""
+        if player == HUMAN:
+            return "You"
+        return "AI" if len(self.players) == 2 else f"AI {self.players.index(player)}"
+
+    def _name(self, player):
+        """Name inside a sentence: "you", "the AI" or "AI 2"."""
+        if player == HUMAN:
+            return "you"
+        return "the AI" if len(self.players) == 2 else self._label(player)
+
+    def _cap(self, player):
+        name = self._name(player)
+        return name[0].upper() + name[1:]
+
+    def _poss(self, player):
+        return "your" if player == HUMAN else f"{self._name(player)}'s"
+
+    @staticmethod
+    def _verb(player, verb):
+        """`verb` conjugated for the player: "you play", "the AI plays"."""
+        if player == HUMAN:
+            return verb
+        irregular = {"are": "is", "have": "has"}
+        if verb in irregular:
+            return irregular[verb]
+        return verb + ("es" if verb.endswith(("s", "sh", "ch", "x")) else "s")
+
+    def _act(self, player, verb):
+        return f"{self._cap(player)} {self._verb(player, verb)}"
 
     # --- Rendering ---------------------------------------------------------
 
@@ -403,22 +570,56 @@ class LoveLetterGame:
                                state="normal" if self.round_finished else "disabled")
 
     def _refresh_labels(self):
-        self.score_label.config(text=f"You  {self._tokens(self.scores[HUMAN])}     "
-                                     f"{self._tokens(self.scores[AI])}  AI")
+        self.score_label.config(text=f"You  {self._tokens(self.scores[HUMAN])}")
         self.deck_label.config(text=f"Deck: {len(self.deck)} card(s)")
         if self.reserve is None:
             reserve = "drawn"
         elif self.round_finished:
-            reserve = card_text(self.reserve)
+            reserve = self._text(self.reserve)
         else:
             reserve = "face down"
         self.reserve_label.config(text=f"Set aside: {reserve}")
-        ai_card = card_text(self.hands[AI][0]) if self.round_finished and self.hands[AI] else "unknown"
-        self.ai_hand_label.config(text="Card in hand: " + ai_card)
-        self.ai_protection_label.config(text="🛡 Protected" if self.protected[AI] else "")
-        self.human_protection_label.config(text="🛡 Protected" if self.protected[HUMAN] else "")
-        self.ai_discards_label.config(text="AI discards: " + self._discard_text(self.discards[AI]))
+        for player, (panel, tokens, status, discards) in self.opponent_widgets.items():
+            tokens.config(text=self._tokens(self.scores[player]))
+            short = len(self.opponent_widgets) > 1
+            status.config(text=("  " if short else "   ").join(self._status(player, short)))
+            hand = self.hands[player]
+            revealed = short and hand and (player in self.out or self.round_finished)
+            discards.config(text=(f"Hand: {self.ranks[hand[0]]} — " if revealed else "")
+                            + "Discards: " + self._discard_text(self.discards[player]))
+            if player in self.out:
+                border = "#7a4a4a"
+            elif self.current == player:
+                border = CARD_BORDER_HOVER
+            else:
+                border = "#4b8c75"
+            panel.config(highlightbackground=border)
+        human = []
+        if HUMAN in self.out:
+            human.append("OUT of this round")
+        if self.protected[HUMAN]:
+            human.append("🛡 Protected")
+        if self.jester and self.jester[1] == HUMAN:
+            human.append("♣ Jester token")
+        self.human_protection_label.config(text="   ".join(human))
         self.human_discards_label.config(text="Your discards: " + self._discard_text(self.discards[HUMAN]))
+
+    def _status(self, player, short):
+        """State shown next to an opponent's name (symbols only when several AIs share the row)."""
+        hand = self.hands[player]
+        if short:
+            parts = ["OUT"] if player in self.out else []
+        elif player in self.out:
+            parts = ["OUT — " + (self._text(hand[0]) if hand else "no card")]  # No card after a Prince on the Princess
+        else:
+            parts = ["Card in hand: " + (self._text(hand[0]) if self.round_finished else "hidden")]
+        if self.protected[player]:
+            parts.append("🛡" if short else "🛡 Protected")
+        if self.jester and self.jester[1] == player:
+            parts.append("♣" if short else "♣ Jester")
+        if self.current == player:
+            parts.append("▶" if short else "▶ Playing")
+        return parts
 
     def _draw_deck(self):
         self.deck_canvas.delete("all")
@@ -443,6 +644,9 @@ class LoveLetterGame:
         row.pack()
         for card in self.face_up:
             self._make_card(row, card, compact=True).pack(side="left", padx=5)
+        if not self.face_up:
+            tk.Label(row, text=f"None with {len(self.players)} players", bg=FELT_DARK, fg="#c5dfd0",
+                     font=(FONT, 9)).pack(pady=28)
 
     def _draw_discards(self):
         self._clear(self.discard_area)
@@ -450,11 +654,14 @@ class LoveLetterGame:
                  font=(FONT, 9, "bold")).pack(pady=(0, 6))
         piles = tk.Frame(self.discard_area, bg=FELT_DARK)
         piles.pack()
-        for title, player in (("YOU", HUMAN), ("AI", AI)):
+        # Your pile, and the pile of the last AI that discarded a card.
+        last_ai = next((p for p in reversed(self.discard_order) if p != HUMAN), self.players[1])
+        for player in (HUMAN, last_ai):
             cards = self.discards[player]
             pile = tk.Frame(piles, bg=FELT_DARK)
             pile.pack(side="left", padx=12)
-            tk.Label(pile, text=title, bg=FELT_DARK, fg="#e8d8bd", font=(FONT, 8, "bold")).pack()
+            tk.Label(pile, text=self._label(player).upper(), bg=FELT_DARK, fg="#e8d8bd",
+                     font=(FONT, 8, "bold")).pack()
             if cards:
                 self._make_card(pile, cards[-1], compact=True).pack(pady=3)
             else:
@@ -468,7 +675,8 @@ class LoveLetterGame:
                 self._hand_card(card, caption, command=lambda idx=i: self.play_human(idx)).pack(
                     side="left", expand=True)
         elif self.hands[HUMAN]:
-            self._hand_card(self.hands[HUMAN][0], "YOUR CARD").pack(expand=True)
+            caption = "YOUR CARD (OUT)" if HUMAN in self.out else "YOUR CARD"
+            self._hand_card(self.hands[HUMAN][0], caption).pack(expand=True)
 
     def _hand_card(self, card, caption, command=None):
         """A caption above a card in the player's panel (the run-loveletter driver relies on this layout)."""
@@ -478,48 +686,125 @@ class LoveLetterGame:
         self._make_card(holder, card, command=command).pack()
         return holder
 
-    @staticmethod
-    def _tokens(score):
-        """Tokens of affection: one full heart per round won, out of TARGET_SCORE."""
-        return "♥" * score + "♡" * max(TARGET_SCORE - score, 0)
+    def _tokens(self, score):
+        """Tokens of affection: one full heart per token, out of the target score."""
+        return "♥" * score + "♡" * max(self.target_score - score, 0)
+
+    def _seen_by(self, player, own_cards):
+        """Cards `player` has seen: face-up cards, discards, knocked-out hands and `own_cards`."""
+        seen = list(self.face_up) + list(own_cards)
+        for p in self.players:
+            seen += self.discards[p]
+            if p in self.out and p != player:
+                seen += self.hands[p]
+        return seen
 
     def _draw_reference(self):
-        """Copies of each card the player has not seen (the AI's hand is among them)."""
-        seen = self.face_up + self.discards[HUMAN] + self.discards[AI] + self.hands[HUMAN]
-        if self.human_drawn is not None:
-            seen = seen + [self.human_drawn]
-        left = unseen_counts(seen)
-        for value, labels in self.reference_rows.items():
-            color = "#6d9b83" if left[value] == 0 else "#f5e8cb"
+        """Copies of each card the player has not seen (the AIs' hands are among them)."""
+        own = self.hands[HUMAN] + ([self.human_drawn] if self.human_drawn is not None else [])
+        left = unseen_counts(self._seen_by(HUMAN, own), self.card_counts)
+        if self._reference_edition != self.edition:  # Lay the rows out again, in the edition's order
+            self._reference_edition = self.edition
+            for row, labels in self.reference_rows.values():
+                row.pack_forget()
+            for card in self._by_rank(self.card_counts):
+                row, labels = self.reference_rows[card]
+                labels[1].config(text=f"{self.ranks[card]} · {card_name(card)}")
+                row.pack(fill="x")
+        for card in self.card_counts:
+            labels = self.reference_rows[card][1]
+            color = "#6d9b83" if left[card] <= 0 else "#f5e8cb"
             for label in labels:
                 label.config(fg=color)
-            labels[-1].config(text=f"{left[value]} / {CARD_COUNTS[value]}")
+            labels[-1].config(text=f"{max(left[card], 0)} / {self.card_counts[card]}")
 
-    @staticmethod
-    def _discard_text(cards):
+    def _discard_text(self, cards):
         """Values only, so that a long round still fits on one line (names are in the side panel)."""
-        return " · ".join(str(c) for c in cards) if cards else "none"
+        return " · ".join(str(self.ranks[c]) for c in cards) if cards else "none"
+
+    # --- Settings ------------------------------------------------------------
+
+    def _set_edition(self, edition, players=None):
+        """Use `edition` with `players` players (the current number by default, kept in its range)."""
+        low, high = player_range(edition)
+        count = min(max(players or len(self.players), low), high)
+        rules = EDITIONS[edition]
+        self.edition = edition
+        self.card_counts, self.ranks = rules["counts"], rules["ranks"]
+        self.target_score, self.shared_draw = rules["targets"][count], rules["shared_draw"]
+        self.players = [HUMAN] + AI_PLAYERS[:count - 1]
+        self.scores = {p: 0 for p in self.players}
+
+    def _edition_key(self):
+        return next(key for key, e in EDITIONS.items() if e["name"] == self.edition_var.get())
+
+    def _update_players_box(self):
+        """Offer the numbers of players of the chosen edition, and keep the choice among them."""
+        low, high = player_range(self._edition_key())
+        self.players_box.config(values=list(range(low, high + 1)))
+        self.players_var.set(min(max(self.players_var.get(), low), high))
+
+    def _settings_changed(self):
+        self._update_players_box()
+        self.log_event(f"{self.edition_var.get()} with {self.players_var.get()} players: "
+                       "from the next game (\"Restart\").")
+        self.refresh()
+
+    def _text(self, card):
+        """Name and value of a card in the current edition."""
+        return card_text(card, self.ranks)
+
+    def _by_rank(self, cards):
+        return sorted(cards, key=lambda c: (self.ranks[c], c))
+
+    def _guessable(self):
+        return guessable(self.card_counts, self.ranks)
 
     # --- Round flow --------------------------------------------------------
 
     def _match_over(self):
-        return max(self.scores.values()) >= TARGET_SCORE
+        return max(self.scores.values()) >= self.target_score
 
     def _cancel_ai_turn(self):
         if self._after_id is not None:
             self.root.after_cancel(self._after_id)
             self._after_id = None
 
+    def _active(self):
+        """Players still in the round, in seat order."""
+        return [p for p in self.players if p not in self.out]
+
+    def _after(self, player):
+        """The other players, in seat order starting after `player`."""
+        i = self.players.index(player)
+        return [self.players[(i + k) % len(self.players)] for k in range(1, len(self.players))]
+
+    def _next_active(self, player):
+        return next(p for p in self._after(player) if p not in self.out)
+
     def restart(self):
         self._cancel_ai_turn()
+        self._set_edition(self._edition_key(), self.players_var.get())
+        self._build_opponents()
         self.history.config(state="normal")
         self.history.delete("1.0", "end")
         self.history.config(state="disabled")
-        self.scores = {HUMAN: 0, AI: 0}
         self.round_number = 0
         self.next_starter = HUMAN
         self.round_finished = True
         self.new_round()
+
+    def _reset_round_state(self):
+        self.deck, self.reserve, self.face_up = [], None, []
+        self.hands = {p: [] for p in self.players}
+        self.discards = {p: [] for p in self.players}
+        self.discard_order = []  # Owner of each discard, in order (for the "last discards" pile)
+        self.protected = {p: False for p in self.players}
+        self.out = set()  # Players knocked out of the round
+        self.known = {p: {} for p in self.players}  # known[a][b]: the card a knows b holds
+        self.forced = None  # Player the next card that chooses a player must choose (Sycophant)
+        self.jester = None  # (player of the Jester, player who got the token)
+        self.human_drawn = None
 
     def new_round(self):
         if not self.round_finished:
@@ -530,24 +815,24 @@ class LoveLetterGame:
         self._cancel_ai_turn()
         self.round_number += 1
         self.round_finished = False
-        self.deck = [n for n, count in CARD_COUNTS.items() for _ in range(count)]
+        self._reset_round_state()
+        self.deck = [n for n, count in self.card_counts.items() for _ in range(count)]
         random.shuffle(self.deck)
-        # 2-player variant: one card set aside face down, then three face-up cards.
+        # One card set aside face down; with two players, three more removed face up.
         self.reserve = self.deck.pop()
-        self.face_up = [self.deck.pop() for _ in range(FACE_UP_CARDS)]
-        self.hands = {HUMAN: [self.deck.pop()], AI: [self.deck.pop()]}
-        self.discards = {HUMAN: [], AI: []}
-        self.protected = {HUMAN: False, AI: False}
-        self.human_drawn = None
-        self.ai_known = None
+        if len(self.players) == 2:
+            self.face_up = [self.deck.pop() for _ in range(FACE_UP_CARDS)]
+        self.hands = {p: [self.deck.pop()] for p in self.players}
         self.log = []
         starter = self.next_starter
-        self.log_event(f"Round {self.round_number}: "
-                       + ("you start." if starter == HUMAN else "the AI starts."))
-        if starter == HUMAN:
+        self.log_event(f"Round {self.round_number}: {self._name(starter)} {self._verb(starter, 'start')}.")
+        self._start_turn(starter)
+
+    def _start_turn(self, player):
+        if player == HUMAN:
             self._start_human_turn()
         else:
-            self._start_ai_turn()
+            self._start_ai_turn(player)
 
     def _start_human_turn(self):
         if not self.deck:
@@ -560,10 +845,11 @@ class LoveLetterGame:
         self.status.config(text="Your turn: click the card you want to play.")
         self.refresh()
 
-    def _start_ai_turn(self):
-        self.current = AI
+    def _start_ai_turn(self, player=AI):
+        self.current = player
         self.busy = True
-        self.status.config(text="The AI is thinking…")
+        out = " (you are out of this round)" if HUMAN in self.out else ""
+        self.status.config(text=f"{self._cap(player)} is thinking…{out}")
         self.refresh()
         self._after_id = self.root.after(AI_DELAY_MS, self.ai_turn)
 
@@ -572,10 +858,8 @@ class LoveLetterGame:
             return
         if not self.deck:
             self._compare_hands()
-        elif player == HUMAN:
-            self._start_ai_turn()
         else:
-            self._start_human_turn()
+            self._start_turn(self._next_active(player))
 
     def play_human(self, index):
         if self.current != HUMAN or self.busy or self.human_drawn is None:
@@ -587,173 +871,364 @@ class LoveLetterGame:
         choice = self._ask_effect_choice(cards, played, kept)
         if choice is None:
             return  # Dialog cancelled: nothing is played
-        guess, target = choice
-
-        self.hands[HUMAN] = [kept]
         self.human_drawn = None
-        self.discards[HUMAN].append(played)
-        if played == self.ai_known:
-            self.ai_known = None  # The AI can no longer tell which copy you kept
         self.busy = True
-        self.log_event(f"You play the {card_name(played)}.")
-        self._sound("play")
-        self._apply_effect(HUMAN, played, guess=guess, target=target)
-        self._end_turn(HUMAN)
+        self._play(HUMAN, played, kept, *choice)
 
     def _human_may_play(self, cards, played):
         """Countess rule and Princess confirmation."""
-        if self._must_play_countess(cards) and played != 7:
+        if self._must_play_countess(cards) and played != COUNTESS:
             messagebox.showwarning("Countess", "You must play the Countess when you also hold the King or the Prince.")
             return False
-        return played != 8 or messagebox.askyesno(
+        return played != PRINCESS or messagebox.askyesno(
             "Princess", "Discarding the Princess knocks you out of the round. Play her anyway?")
 
     def _ask_effect_choice(self, cards, played, kept):
-        """Return (Guard guess, Prince target), or None when the player cancels."""
-        if played == 1 and not self.protected[AI]:
-            guess = self.ask_guard_guess(cards)
-            return None if guess is None else (guess, None)
-        if played != 5:
-            return None, None
-        if not self.protected[AI]:
-            target = self.ask_prince_target(kept)
-            return None if target is None else (None, target)
-        if kept == 8 and not messagebox.askyesno(
-                "Prince", "The AI is protected: the Prince targets you and makes you discard the Princess. Play it anyway?"):
+        """Return (guess, target, second target) for the card, or None when the player cancels."""
+        if played not in TARGETED:
+            return None, None, None
+        targets = self._targets(HUMAN, played)
+        if played == CARDINAL:
+            return self._ask_cardinal(targets)
+        if not targets:
+            return None, None, None  # Every other player is protected: no effect
+        if targets == [HUMAN]:  # Prince when every other player is protected
+            if kept == PRINCESS and not messagebox.askyesno(
+                    "Prince", "Every other player is protected: the Prince targets you and makes you "
+                              "discard the Princess. Play it anyway?"):
+                return None
+            return None, HUMAN, None
+        target = targets[0] if len(targets) == 1 and played != PRINCE else self.ask_target(played, targets, kept)
+        if target is None:
             return None
-        return None, HUMAN
+        guess = extra = None
+        if played in (GUARD, BISHOP):
+            guess = self.ask_guard_guess(cards, played, target)
+            if guess is None:
+                return None
+        if played == BARONESS:
+            others = [p for p in self._targets(HUMAN, BARONESS, forced=False) if p != target]
+            if others:
+                extra = self.ask_target(BARONESS, others, prompt="And a second player?", optional=True)
+                extra = None if extra == "none" else extra
+        return guess, target, extra
+
+    def _ask_cardinal(self, targets):
+        if len(targets) < 2:
+            return None, None, None  # Not enough players to choose from: no effect
+        first = self.forced if self.forced in targets else self.ask_target(CARDINAL, targets)
+        if first is None:
+            return None
+        second = self.ask_target(CARDINAL, [p for p in targets if p != first],
+                                 prompt=f"Who trades hands with {self._name(first)}?")
+        return None if second is None else (None, first, second)
 
     def ai_turn(self):
         self._after_id = None
-        if self.current != AI or self.round_finished:
+        player = self.current
+        if player in (HUMAN, "done") or self.round_finished:
             return
         if not self.deck:
             self._compare_hands()
             return
-        self.protected[AI] = False  # Protection ends at the start of the AI's turn
-        cards = [self.hands[AI][0], self.deck.pop()]
-        index, guess, target = self._choose_ai_move(cards)
-        played = cards[index]
-        self.hands[AI] = [cards[1 - index]]
-        self.discards[AI].append(played)
-        self.log_event(f"The AI plays the {card_name(played)}.")
+        self.protected[player] = False  # Protection ends at the start of the player's turn
+        cards = [self.hands[player][0], self.deck.pop()]
+        index, guess, target = self._choose_ai_move(cards, player)
+        self._play(player, cards[index], cards[1 - index], guess, target)
+
+    def _play(self, player, played, kept, guess=None, target=None, extra=None):
+        """`player` discards `played`, keeps `kept`, applies the effect and ends the turn."""
+        self.hands[player] = [kept]
+        self._discard(player, played)
+        for known in self.known.values():
+            if known.get(player) == played:
+                del known[player]  # The others can no longer tell which copy was kept
+        self.log_event(f"{self._act(player, 'play')} the {card_name(played)}.")
         self._sound("play")
-        self._apply_effect(AI, played, guess=guess, target=target)
-        self._end_turn(AI)
+        self._apply_effect(player, played, guess=guess, target=target, extra=extra)
+        self._end_turn(player)
+
+    def _discard(self, player, card):
+        self.discards[player].append(card)
+        self.discard_order.append(player)
 
     @staticmethod
     def _must_play_countess(cards):
-        return 7 in cards and (5 in cards or 6 in cards)
+        return COUNTESS in cards and (PRINCE in cards or KING in cards)
 
-    @staticmethod
-    def _says(player, human_text, ai_text):
-        """The text for an action of the human or of the AI."""
-        return human_text if player == HUMAN else ai_text
+    def _targets(self, player, card, forced=True):
+        """Players `card` can choose: the others still in and not protected (and the
+        player itself for the Prince and the Cardinal). A Sycophant's choice is the only
+        one left when it is among them (except for the Cardinal, which picks two)."""
+        targets = [p for p in self._after(player) if p not in self.out and not self.protected[p]]
+        if card in SELF_TARGET:
+            targets.append(player)
+        if forced and self.forced in targets and card != CARDINAL:
+            return [self.forced]
+        return targets
 
-    def _apply_effect(self, player, card, guess=None, target=None):
-        opponent = other(player)
-        if self.protected[opponent] and card in (1, 2, 3, 6):
-            self.log_event(self._says(player, "The AI is protected: no effect.", "You are protected: no effect."))
-        elif card == 1:
-            self._guard(player, opponent, guess)
-        elif card == 5:
-            self._prince(player, opponent, target)
+    def _apply_effect(self, player, card, guess=None, target=None, extra=None):
+        forced, self.forced = self.forced, None  # A Sycophant's choice binds the next card only
+        if card not in TARGETED:
+            effect = {HANDMAID: self._handmaid, PRINCESS: self._princess, CHANCELLOR: self._chancellor}.get(card)
+            if effect:  # The Spy, the Countess, the Assassin, the Count and the Constable do nothing when played
+                effect(player)
+            return
+        self.forced = forced
+        legal = self._targets(player, card)
+        self.forced = None
+        if card == CARDINAL:
+            self._cardinal(player, legal, forced, target, extra)
+            return
+        if target not in legal:
+            target = legal[0] if legal else None
+        if target is None:
+            self.log_event("Every other player is protected: no effect.")
+            return
+        if card in (GUARD, BISHOP) and guess is None:
+            guess = random.choice(self._guessable())
+        effects = {
+            GUARD: lambda: self._guard(player, target, guess),
+            PRIEST: lambda: self._priest(player, target),
+            BARON: lambda: self._duel(player, target, lower_loses=True),
+            PRINCE: lambda: self._prince(target),
+            KING: lambda: self._king(player, target),
+            JESTER: lambda: self._jester(player, target),
+            BARONESS: lambda: self._baroness(player, target, extra),
+            SYCOPHANT: lambda: self._sycophant(player, target),
+            DOWAGER: lambda: self._duel(player, target, lower_loses=False),
+            BISHOP: lambda: self._bishop(player, target, guess),
+        }
+        effects[card]()
+
+    def _guard(self, player, target, guess):
+        held = self.hands[target][0]
+        named = f"{self._act(player, 'name')} {guess} for {self._name(target)}"
+        if held == ASSASSIN:
+            self._redraw(target)
+            self._eliminate(player, f"{named}: {self._name(target)} {self._verb(target, 'reveal')} "
+                                    f"the Assassin, {self._name(player)} {self._verb(player, 'are')} out!")
+        elif self.ranks[held] == guess:
+            self._eliminate(target, f"{named}: correct, {self._name(target)} {self._verb(target, 'are')} out!")
         else:
-            effect = {2: self._priest, 3: self._baron, 4: self._handmaid, 6: self._king, 8: self._princess}.get(card)
-            if effect:  # The Countess has no effect
-                effect(player, opponent)
+            self.log_event(f"{named}: wrong.")
 
-    def _guard(self, player, opponent, guess):
-        name = card_name(guess)
-        if guess == self.hands[opponent][0]:
-            self._eliminate(opponent, self._says(player, f"You name the {name}: correct, the AI is out!",
-                                                 f"The AI names the {name}: correct, you are out!"))
-        else:
-            self.log_event(self._says(player, f"You name the {name}: wrong.", f"The AI names the {name}: wrong."))
-
-    def _priest(self, player, opponent):
-        seen = self.hands[opponent][0]
+    def _priest(self, player, target):
+        seen = self.hands[target][0]
+        self.known[player][target] = seen
         if player == HUMAN:
-            self.log_event(f"You look at the AI's hand: {card_text(seen)}.")
-            messagebox.showinfo("Priest", f"The AI holds: {card_text(seen)}")
+            self.log_event(f"You look at {self._poss(target)} hand: {self._text(seen)}.")
+            messagebox.showinfo("Priest", f"{self._cap(target)} holds: {self._text(seen)}")
         else:
-            self.ai_known = seen
-            self.log_event("The AI looks at your hand.")
+            self.log_event(f"{self._act(player, 'look')} at {self._poss(target)} hand.")
 
-    def _baron(self, player, opponent):
-        mine, theirs = self.hands[player][0], self.hands[opponent][0]
-        if mine == theirs:
-            self.ai_known = self.hands[HUMAN][0]
-            self.log_event(f"Baron: tie ({mine} against {theirs}), nobody is out.")
+    def _baroness(self, player, target, extra):
+        others = [p for p in self._targets(player, BARONESS, forced=False) if p != target]
+        if extra not in others:
+            extra = None
+            if player != HUMAN and others:  # The AI looks at a hand it does not know, if any
+                unknown = [p for p in others if p not in self.known[player]]
+                extra = unknown[0] if unknown else None
+        looked = [target] + ([extra] if extra else [])
+        for p in looked:
+            self.known[player][p] = self.hands[p][0]
+        names = " and ".join(self._poss(p) + " hand" for p in looked)
+        if player == HUMAN:
+            seen = "\n".join(f"{self._cap(p)}: {self._text(self.hands[p][0])}" for p in looked)
+            self.log_event(f"You look at {names}: " + ", ".join(self._text(self.hands[p][0]) for p in looked) + ".")
+            messagebox.showinfo("Baroness", seen)
+        else:
+            self.log_event(f"{self._act(player, 'look')} at {names}.")
+
+    def _duel(self, player, target, lower_loses):
+        """Baron (the lower card is out) or Dowager Queen (the higher card is out)."""
+        name = "Baron" if lower_loses else "Dowager Queen"
+        mine, theirs = self.hands[player][0], self.hands[target][0]
+        if self.ranks[mine] == self.ranks[theirs]:
+            self.known[player][target], self.known[target][player] = theirs, mine
+            self.log_event(f"{name}: tie ({self.ranks[mine]} against {self.ranks[theirs]}), nobody is out.")
             return
-        loser = player if mine < theirs else opponent
-        human_card, ai_card = self.hands[HUMAN][0], self.hands[AI][0]
-        self._eliminate(loser, f"Baron: your {card_text(human_card)} against the AI's {card_text(ai_card)}, "
-                               + self._says(loser, "you are out.", "the AI is out."))
+        lower = player if self.ranks[mine] < self.ranks[theirs] else target
+        loser = lower if lower_loses else (target if lower == player else player)
+        self._eliminate(loser, f"{name}: {self._poss(player)} {self._text(mine)} against "
+                               f"{self._poss(target)} {self._text(theirs)}, "
+                               f"{self._name(loser)} {self._verb(loser, 'are')} out.")
 
-    def _handmaid(self, player, _opponent):
+    def _handmaid(self, player):
         self.protected[player] = True
-        self.log_event(self._says(player, "You are protected until your next turn.",
-                                  "The AI is protected until its next turn."))
+        self.log_event(f"{self._cap(player)} {self._verb(player, 'are')} protected until "
+                       f"{'your' if player == HUMAN else 'its'} next turn.")
 
-    def _prince(self, player, opponent, target):
-        shielded = self.protected[opponent]
-        if target is None or (target == opponent and shielded):
-            target = player if shielded else opponent
-        if target == HUMAN:
-            self.ai_known = None
-        self._force_discard(target)
-
-    def _king(self, player, opponent):
-        own, opp = self.hands[player], self.hands[opponent]
-        own[0], opp[0] = opp[0], own[0]
-        self.ai_known = self.hands[HUMAN][0]  # The AI knows the card it gave or took
-        self.log_event(self._says(player, f"You trade hands with the AI: you receive the {card_text(own[0])}.",
-                                  f"The AI trades hands with you: you receive the {card_text(opp[0])}."))
-
-    def _princess(self, player, _opponent):
-        self._eliminate(player, self._says(player, "You discard the Princess: you are out.",
-                                           "The AI discards the Princess: it is out."))
-
-    def _force_discard(self, victim):
-        hand = self.hands[victim]
-        discarded = hand.pop()
-        self.discards[victim].append(discarded)
-        you = victim == HUMAN
-        if discarded == 8:
-            self._eliminate(victim, "Prince: you discard the Princess and are out." if you
-                            else "Prince: the AI discards the Princess and is out.")
-            return
-        if self.deck:
-            hand.append(self.deck.pop())
-            source = "a new card"
+    def _prince(self, target):
+        discarded, source = self._redraw(target)
+        if discarded == PRINCESS:
+            self._eliminate(target, f"Prince: {self._name(target)} {self._verb(target, 'discard')} "
+                                    f"the Princess and {self._verb(target, 'are')} out.")
         else:
-            # Empty deck: the victim takes the card set aside at the start of the round.
-            hand.append(self.reserve)
-            self.reserve = None
-            source = "the set-aside card"
-        self.log_event(f"Prince: you discard the {card_text(discarded)} and take {source}." if you
-                       else f"Prince: the AI discards the {card_text(discarded)} and takes {source}.")
+            self.log_event(f"Prince: {self._name(target)} {self._verb(target, 'discard')} the "
+                           f"{self._text(discarded)} and {self._verb(target, 'take')} {source}.")
+
+    def _redraw(self, player):
+        """`player` discards their hand and draws a new card (the set-aside card if the deck
+        is empty), except after discarding the Princess. Returns (discarded card, source)."""
+        discarded = self.hands[player].pop()
+        self._discard(player, discarded)
+        for known in self.known.values():
+            known.pop(player, None)
+        if discarded == PRINCESS:
+            return discarded, None
+        if self.deck:
+            self.hands[player].append(self.deck.pop())
+            return discarded, "a new card"
+        # Empty deck: the player takes the card set aside at the start of the round.
+        self.hands[player].append(self.reserve)
+        self.reserve = None
+        return discarded, "the set-aside card"
+
+    def _chancellor(self, player):
+        drawn = [self.deck.pop() for _ in range(min(2, len(self.deck)))]
+        if not drawn:
+            self.log_event("Chancellor: the deck is empty, no effect.")
+            return
+        cards = self.hands[player] + drawn
+        if player == HUMAN:
+            keep = self.ask_chancellor_keep(list(cards))
+            keep = 0 if keep is None else keep  # Closing the dialog keeps the card already in hand
+        else:
+            keep = self._choose_ai_chancellor_keep(cards)
+        for known in self.known.values():
+            known.pop(player, None)  # Nobody knows which card was kept
+        self.hands[player] = [cards.pop(keep)]
+        self.deck[:0] = cards  # The bottom of the deck: cards are drawn from the end of the list
+        kept = f"keep the {self._text(self.hands[player][0])}" if player == HUMAN else "keeps a card"
+        self.log_event(f"Chancellor: {self._name(player)} {kept} and {self._verb(player, 'put')} "
+                       f"{len(cards)} card(s) at the bottom of the deck.")
+
+    def _swap(self, a, b):
+        """`a` and `b` trade hands; what anyone knew follows the cards, and each knows what it gave."""
+        given_by_a, given_by_b = self.hands[a][0], self.hands[b][0]
+        self.hands[a][0], self.hands[b][0] = given_by_b, given_by_a
+        for known in self.known.values():
+            about_a, about_b = known.pop(a, None), known.pop(b, None)
+            if about_b is not None:
+                known[a] = about_b
+            if about_a is not None:
+                known[b] = about_a
+        self.known[a][b], self.known[b][a] = given_by_a, given_by_b
+
+    def _king(self, player, target):
+        self._swap(player, target)
+        if HUMAN in (player, target):
+            received = f"you receive the {self._text(self.hands[HUMAN][0])}"
+        else:
+            received = "you do not see the cards"
+        self.log_event(f"{self._act(player, 'trade')} hands with {self._name(target)}: {received}.")
+
+    def _cardinal(self, player, legal, forced, first, second):
+        if player != HUMAN:  # The AI trades with the player it chose (with the Sycophant's choice if any)
+            first, second = player, (forced if forced in legal and forced != player else first)
+        if first not in legal or second not in legal or first == second:
+            self.log_event("Cardinal: not enough players can be chosen, no effect.")
+            return
+        self._swap(first, second)
+        looked = second if player == first else first
+        if player not in (first, second):
+            self.known[player][looked] = self.hands[looked][0]
+        text = f"Cardinal: {self._name(first)} and {self._name(second)} trade hands"
+        if player == HUMAN:
+            seen = self.hands[looked][0]
+            self.log_event(f"{text}; you look at {self._poss(looked)} hand: {self._text(seen)}.")
+            if looked != HUMAN and player not in (first, second):
+                messagebox.showinfo("Cardinal", f"{self._cap(looked)} now holds: {self._text(seen)}")
+        else:
+            mine = f": you receive the {self._text(self.hands[HUMAN][0])}" if HUMAN in (first, second) else ""
+            self.log_event(text + mine + ".")
+
+    def _jester(self, player, target):
+        self.jester = (player, target)
+        self.log_event(f"{self._act(player, 'give')} the Jester token to {self._name(target)}.")
+
+    def _sycophant(self, player, target):
+        self.forced = target
+        self.log_event(f"Sycophant: the next card that chooses a player must choose {self._name(target)}.")
+
+    def _bishop(self, player, target, guess):
+        named = f"{self._act(player, 'name')} {guess} for {self._name(target)}"
+        if self.ranks[self.hands[target][0]] != guess:
+            self.log_event(f"{named}: wrong.")
+            return
+        self.scores[player] += 1
+        self.log_event(f"{named}: correct, {self._name(player)} {self._verb(player, 'gain')} a token!")
+        if self._bishop_redraw(target):
+            discarded, source = self._redraw(target)
+            self.log_event(f"{self._act(target, 'discard')} the {self._text(discarded)} "
+                           f"and {self._verb(target, 'take')} {source}.")
+
+    def _bishop_redraw(self, target):
+        """Whether the Bishop's target discards its hand to draw a new card (it may)."""
+        card = self.hands[target][0]
+        if card == PRINCESS:
+            return False  # Discarding her would knock the player out
+        if target == HUMAN:
+            return messagebox.askyesno("Bishop", f"Your card is known. Discard your {self._text(card)} "
+                                                 "and draw a new card?")
+        return self.ranks[card] <= 4
+
+    def _princess(self, player):
+        self._eliminate(player, f"{self._act(player, 'discard')} the Princess: "
+                                f"{self._name(player)} {self._verb(player, 'are')} out.")
 
     def _eliminate(self, player, reason):
-        self._award_round(other(player), reason)
+        if self.round_finished or player in self.out:
+            return
+        self.out.add(player)
+        if CONSTABLE in self.discards[player]:
+            self.scores[player] += 1
+            reason += f" Constable: {self._name(player)} {self._verb(player, 'gain')} a token."
+        alive = self._active()
+        if len(alive) == 1:
+            self._award_round(alive, reason)
+            return
+        self.log_event(reason)
+        if player == HUMAN:
+            self.status.config(text="You are out of this round: the AIs finish it.")
+
+    def _end_value(self, player):
+        """Value of a hand at the end of the round: its rank, +1 per Count discarded;
+        a Bishop loses to any Princess still in the round."""
+        card = self.hands[player][0]
+        value = self.ranks[card] + self.discards[player].count(COUNT)
+        if card == BISHOP:
+            princesses = [self.ranks[PRINCESS] + self.discards[p].count(COUNT)
+                          for p in self._active() if p != player and self.hands[p][0] == PRINCESS]
+            if princesses:
+                value = min(value, min(princesses) - 0.5)
+        return value
 
     def _compare_hands(self):
-        hv, av = self.hands[HUMAN][0], self.hands[AI][0]
-        hs, ais = sum(self.discards[HUMAN]), sum(self.discards[AI])
-        cards = f"your {card_text(hv)} against the AI's {card_text(av)}"
-        if hv != av:
-            winner = HUMAN if hv > av else AI
-            reason = f"The deck is empty: {cards}."
-        elif hs != ais:
-            winner = HUMAN if hs > ais else AI
-            reason = f"The deck is empty: {cards}, discard totals {hs} against {ais}."
-        else:
-            winner = None
-            reason = f"The deck is empty: {cards}, discard totals {hs} against {ais}: a draw."
-        self._award_round(winner, reason)
+        alive = self._active()
+        values = {p: self._end_value(p) for p in alive}
+        best = max(values.values())
+        top = [p for p in alive if values[p] == best]
+        cards = ", ".join(f"{self._label(p)}: {self._text(self.hands[p][0])}" for p in alive)
+        reason = f"The deck is empty. {cards}."
+        if len(top) > 1:
+            totals = {p: sum(self.ranks[c] for c in self.discards[p]) for p in top}
+            most = max(totals.values())
+            top = [p for p in top if totals[p] == most]
+            reason = (f"The deck is empty. {cards}; discard totals "
+                      + " against ".join(str(totals[p]) for p in totals) + ".")
+            if len(top) > 1 and not self.shared_draw:
+                top = []
+                reason = reason[:-1] + ": a draw."
+        self._award_round(top, reason)
 
-    def _award_round(self, winner, reason):
+    def _spy_bonus(self):
+        """The only player still in who played or discarded a Spy (None if several or nobody did)."""
+        spies = [p for p in self._active() if SPY in self.discards[p]]
+        return spies[0] if len(spies) == 1 else None
+
+    def _award_round(self, winners, reason):
         if self.round_finished:
             return
         self._cancel_ai_turn()
@@ -761,102 +1236,155 @@ class LoveLetterGame:
         self.current = "done"
         self.busy = True
         self.human_drawn = None
-        if winner:
+        for winner in winners:
             self.scores[winner] += 1
-        # The winner starts the next round; after a draw, the other player starts.
-        self.next_starter = winner or other(self.next_starter)
-        title = {HUMAN: "Round won!", AI: "Round lost", None: "Draw"}[winner]
+        if len(winners) > 1:
+            names = " and ".join(self._name(p) for p in winners)
+            reason += f" {names[0].upper() + names[1:]} win the round."
+        spy = self._spy_bonus()
+        if spy:
+            self.scores[spy] += 1
+            reason += f"\n{self._cap(spy)} {self._verb(spy, 'are')} the only one with a Spy: one more token."
+        if self.jester and self.jester[1] in winners:
+            giver = self.jester[0]
+            self.scores[giver] += 1
+            reason += f"\nJester: {self._name(giver)} {self._verb(giver, 'gain')} a token too."
+        # A winner starts the next round; after a draw, the next player starts.
+        order = [self.next_starter] + self._after(self.next_starter)
+        self.next_starter = next((p for p in order if p in winners), order[1])
+        if HUMAN in winners:
+            title, sound = "Round won!", "win"
+        elif winners:
+            title, sound = "Round lost", "lose"
+        else:
+            title, sound = "Draw", "tie"
         self.log_event(reason)
         self.status.config(text=f"{title.rstrip('!')}. Click “{'New game' if self._match_over() else 'New round'}” to continue.")
         self.refresh()
-        self._sound({HUMAN: "win", AI: "lose", None: "tie"}[winner])
-        score = f"Score: you {self.scores[HUMAN]} — {self.scores[AI]} AI."
+        self._sound(sound)
+        score = "Score: " + " — ".join(f"{self._name(p)} {self.scores[p]}" for p in self.players) + "."
         if self._match_over():
-            champion = "You win the game!" if self.scores[HUMAN] >= TARGET_SCORE else "The AI wins the game."
-            messagebox.showinfo("Game over", f"{reason}\n\n{score}\n{champion}")
+            messagebox.showinfo("Game over", f"{reason}\n\n{score}\n{self._champion_text()}")
         else:
             messagebox.showinfo(title, f"{reason}\n\n{score}")
 
+    def _champion_text(self):
+        best = max(self.scores.values())
+        champions = [p for p in self.players if self.scores[p] == best]
+        if champions == [HUMAN]:
+            return "You win the game!"
+        if HUMAN in champions:
+            return "You share the victory!"
+        names = " and ".join(self._name(p) for p in champions)
+        return f"{names[0].upper() + names[1:]} {'wins' if len(champions) == 1 else 'win'} the game."
+
     # --- AI ----------------------------------------------------------------
 
-    def _choose_ai_move(self, cards):
-        """Return (index of the card to play, Guard guess, Prince target)."""
+    def _choose_ai_move(self, cards, player=AI):
+        """Return (index of the card to play, Guard or Bishop guess, target)."""
         if self._must_play_countess(cards):
-            return cards.index(7), None, None
+            return cards.index(COUNTESS), None, None
 
-        # Cards the AI has not seen: the human's card is one of them.
-        left = unseen_counts(self.face_up + self.discards[HUMAN] + self.discards[AI] + cards)
-        left = {v: n for v, n in left.items() if n > 0}
+        # Cards the AI has not seen: the other players' cards are among them.
+        left = unseen_counts(self._seen_by(player, cards), self.card_counts)
+        left = {c: n for c, n in left.items() if n > 0}
         total = sum(left.values()) or 1
-        known = self.ai_known
-        shielded = self.protected[HUMAN]
 
         best = None
         for index, card in enumerate(cards):
             kept = cards[1 - index]
-            score, guess, target = self._score_ai_card(card, kept, known, shielded, left, total)
-            score += 0.3 * kept + random.random() * 0.1  # Keep the higher card for the end of the deck
+            score, guess, target = self._score_move(player, card, kept, left, total)
+            score += 0.3 * self.ranks[kept] + random.random() * 0.1  # Keep the higher card for the end of the deck
             if best is None or score > best[0]:
                 best = (score, index, guess, target)
         return best[1], best[2], best[3]
 
-    @staticmethod
-    def _score_ai_card(card, kept, known, shielded, left, total):
-        """Return (score, Guard guess, Prince target) for playing `card` and keeping `kept`."""
-        if card == 1:
-            return LoveLetterGame._score_guard(known, shielded, left, total)
-        if card == 3:
-            return LoveLetterGame._score_baron(kept, known, shielded, left, total), None, None
-        if card == 5:
-            return LoveLetterGame._score_prince(kept, known, shielded)
-        return LoveLetterGame._score_other(card, kept, known, shielded), None, None
+    def _choose_ai_chancellor_keep(self, cards):
+        """Index of the card the AI keeps with the Chancellor: the highest one, for the end of the deck."""
+        return max(range(len(cards)), key=lambda i: self.ranks[cards[i]])
+
+    def _score_move(self, player, card, kept, left, total):
+        """Return (score, guess, target) for `player` playing `card` and keeping `kept`."""
+        if card not in TARGETED:
+            return self._score_other(card), None, None
+        targets = self._targets(player, card)
+        others = [p for p in targets if p != player]
+        known = self.known[player]
+        if card == PRINCE:
+            options = [(95 if known.get(p) == PRINCESS else 5, None, p) for p in others]
+            if player in targets:
+                options.append((-1000 if kept == PRINCESS else 3 - self.ranks[kept] * 0.5, None, player))
+            return max(options, key=lambda o: o[0])
+        if not others:
+            return 1, None, None  # Every other player is protected: the card does nothing
+        if card in (GUARD, BISHOP):
+            options = [self._score_guess(card, known.get(p), left, total) + (p,) for p in others]
+        elif card in (BARON, DOWAGER):
+            options = [(self._score_duel(card, kept, known.get(p), left, total), None, p) for p in others]
+        elif card in (KING, CARDINAL):
+            options = [(self._score_swap(kept, known.get(p)) - (card == CARDINAL) * 0.5, None, p) for p in others]
+        elif card in (PRIEST, BARONESS):
+            unknown = [p for p in others if p not in known]
+            options = [((6.5 if card == BARONESS else 6) if unknown else 2, None, (unknown or others)[0])]
+        elif card == JESTER:  # The player most likely to win, from what the AI knows
+            options = [(4, None, max(others, key=lambda p: self.ranks[known[p]] if p in known else 4.5))]
+        else:  # Sycophant
+            options = [(3, None, random.choice(others))]
+        return max(options, key=lambda o: o[0])
+
+    def _score_guess(self, card, known_card, left, total):
+        """(score, value to name) for a Guard or a Bishop aimed at a player."""
+        if known_card is not None:
+            if known_card == ASSASSIN and card == GUARD:
+                return -500, None
+            if self.ranks[known_card] != 1:
+                return (100 if card == GUARD else 80), self.ranks[known_card]
+        by_value = Counter()
+        for c, n in left.items():
+            if self.ranks[c] != 1:
+                by_value[self.ranks[c]] += n
+        if not by_value:
+            return 1, random.choice(self._guessable())
+        weight = max(by_value.values())
+        guess = random.choice([v for v, n in by_value.items() if n == weight])
+        score = (8 if card == GUARD else 6) + 40 * weight / total
+        if card == GUARD:
+            score -= 60 * left.get(ASSASSIN, 0) / total  # An unseen Assassin could knock the AI out
+        return score, guess
+
+    def _score_duel(self, card, kept, known_card, left, total):
+        """Baron (wins with the higher card) or Dowager Queen (wins with the lower card)."""
+        mine = self.ranks[kept]
+
+        def wins(theirs):
+            return mine > theirs if card == BARON else mine < theirs
+
+        if known_card is None:
+            won = sum(n for c, n in left.items() if wins(self.ranks[c]))
+            lost = sum(n for c, n in left.items() if self.ranks[c] != mine and not wins(self.ranks[c]))
+            return 5 + 40 * (won - lost) / total
+        theirs = self.ranks[known_card]
+        if theirs == mine:
+            return 1
+        return 90 if wins(theirs) else -500
+
+    def _score_swap(self, kept, known_card):
+        if known_card is None:
+            return 6 - self.ranks[kept]
+        return 3 + self.ranks[known_card] - self.ranks[kept]
 
     @staticmethod
-    def _score_guard(known, shielded, left, total):
-        if shielded:
-            return 1, None, None
-        if known is not None and known != 1:
-            return 100, known, None
-        guesses = [v for v in GUESSABLE if left.get(v, 0) > 0] or GUESSABLE
-        weight = max(left.get(v, 0) for v in guesses)
-        guess = random.choice([v for v in guesses if left.get(v, 0) == weight])
-        return 8 + 40 * weight / total, guess, None
-
-    @staticmethod
-    def _score_baron(kept, known, shielded, left, total):
-        if shielded:
-            return 1.5
-        if known is None:
-            wins = sum(n for v, n in left.items() if v < kept)
-            losses = sum(n for v, n in left.items() if v > kept)
-            return 5 + 40 * (wins - losses) / total
-        if kept > known:
-            return 90
-        if kept < known:
-            return -500
-        return 1
-
-    @staticmethod
-    def _score_prince(kept, known, shielded):
-        if not shielded:
-            return (95 if known == 8 else 5), None, HUMAN
-        if kept == 8:
-            return -1000, None, AI  # The Prince would come back on the AI and its Princess
-        return 3 - kept * 0.5, None, AI
-
-    @staticmethod
-    def _score_other(card, kept, known, shielded):
-        if card == 8:
-            return -1000
-        if card == 4:
-            return 7
-        if card == 2:
-            if shielded:
-                return 1
-            return 2 if known is not None else 6
-        if card == 6:
-            return 1 if shielded else 6 - kept
-        return 2  # Countess played freely: harmless
+    def _score_other(card):
+        scores = {
+            PRINCESS: -1000,
+            SPY: 6,  # A token if nobody else plays one, and the lowest card to keep
+            CHANCELLOR: 4,  # Two more cards to choose from
+            HANDMAID: 7,
+            ASSASSIN: 0.5,  # Better kept: it knocks out the next Guard
+            COUNT: 5,
+            CONSTABLE: 5.5,
+        }
+        return scores.get(card, 2)  # The Countess played freely: harmless
 
 
 if __name__ == "__main__":
