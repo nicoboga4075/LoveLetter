@@ -53,6 +53,8 @@ CARD_BORDER_HOVER = "#ffcf5a"
 
 FELT, FELT_DARK, PANEL = "#145044", "#0d4238", "#1c5b4c"
 HUMAN_PANEL, HEADER = "#4d3450", "#172d2a"
+FONT = "Segoe UI"
+TITLE_FONT = "Georgia"
 
 
 def other(player):
@@ -120,19 +122,19 @@ class LoveLetterGame:
             style.theme_use("clam")
         except tk.TclError:
             pass
-        style.configure("TButton", font=("Segoe UI", 10, "bold"), padding=8)
+        style.configure("TButton", font=(FONT, 10, "bold"), padding=8)
         style.configure("TCheckbutton", background=FELT, foreground="#f5e8cb",
-                        font=("Segoe UI", 10, "bold"))
+                        font=(FONT, 10, "bold"))
         style.map("TCheckbutton", background=[("active", FELT)])
 
         header = tk.Frame(self.root, bg=HEADER, padx=24, pady=12)
         header.pack(fill="x")
         tk.Label(header, text="♥  LOVE LETTER", bg=HEADER, fg="#f5d9ad",
-                 font=("Georgia", 26, "bold")).pack(side="left")
+                 font=(TITLE_FONT, 26, "bold")).pack(side="left")
         tk.Label(header, text="THE PALACE OF HEARTS", bg=HEADER, fg="#b9d7ca",
-                 font=("Segoe UI", 10, "bold")).pack(side="left", padx=18, pady=(12, 0))
+                 font=(FONT, 10, "bold")).pack(side="left", padx=18, pady=(12, 0))
         self.score_label = tk.Label(header, text="", bg=HEADER, fg="#fff5df",
-                                    font=("Segoe UI", 13, "bold"))
+                                    font=(FONT, 13, "bold"))
         self.score_label.pack(side="right")
 
         body = tk.Frame(self.root, bg=FELT, padx=22, pady=10)
@@ -148,7 +150,7 @@ class LoveLetterGame:
         ttk.Button(footer, text="Restart", command=self.restart).pack(side="right")
 
         self.status = tk.Label(body, text="", bg=FELT, fg="#ffe6b8",
-                               font=("Segoe UI", 15, "bold"), wraplength=1050)
+                               font=(FONT, 15, "bold"), wraplength=1050)
         self.status.pack(fill="x", pady=(0, 8))
 
         # Opponent area
@@ -158,15 +160,15 @@ class LoveLetterGame:
         top_ai = tk.Frame(ai_panel, bg=PANEL)
         top_ai.pack(fill="x")
         tk.Label(top_ai, text="♛  OPPONENT / AI", bg=PANEL, fg="#f5d9ad",
-                 font=("Georgia", 14, "bold")).pack(side="left")
+                 font=(TITLE_FONT, 14, "bold")).pack(side="left")
         self.ai_protection_label = tk.Label(top_ai, text="", bg=PANEL, fg="#a9f0d0",
-                                            font=("Segoe UI", 10, "bold"))
+                                            font=(FONT, 10, "bold"))
         self.ai_protection_label.pack(side="right")
         self.ai_hand_label = tk.Label(top_ai, text="", bg=PANEL, fg="#f5f1df",
-                                      font=("Segoe UI", 11))
+                                      font=(FONT, 11))
         self.ai_hand_label.pack(side="left", padx=24)
         self.ai_discards_label = tk.Label(top_ai, text="", bg=PANEL, fg="#c5e1d4",
-                                          font=("Segoe UI", 10))
+                                          font=(FONT, 10))
         self.ai_discards_label.pack(side="right", padx=16)
 
         # Central board: face-up cards, deck and discard piles.
@@ -183,15 +185,15 @@ class LoveLetterGame:
                                      highlightthickness=0)
         self.deck_canvas.pack()
         self.deck_label = tk.Label(middle, text="", bg=FELT_DARK, fg="#f5e8cb",
-                                   font=("Segoe UI", 10, "bold"))
+                                   font=(FONT, 10, "bold"))
         self.deck_label.pack(pady=2)
         self.reserve_label = tk.Label(middle, text="", bg=FELT_DARK, fg="#b7d9c9",
-                                      font=("Segoe UI", 9))
+                                      font=(FONT, 9))
         self.reserve_label.pack()
         self.discard_area = tk.Frame(table_cards, bg=FELT_DARK)
         self.discard_area.pack(side="right", expand=True, fill="both")
         self.message = tk.Label(table, text="", bg=FELT_DARK, fg="#ffe6b8",
-                                font=("Segoe UI", 10, "bold"), wraplength=1000,
+                                font=(FONT, 10, "bold"), wraplength=1000,
                                 justify="center", height=LOG_LINES)
         self.message.pack(fill="x", pady=(8, 0))
 
@@ -202,12 +204,12 @@ class LoveLetterGame:
         player_top = tk.Frame(human_panel, bg=HUMAN_PANEL)
         player_top.pack(fill="x")
         tk.Label(player_top, text="♥  YOUR HAND", bg=HUMAN_PANEL, fg="#ffe0e8",
-                 font=("Georgia", 14, "bold")).pack(side="left")
+                 font=(TITLE_FONT, 14, "bold")).pack(side="left")
         self.human_protection_label = tk.Label(player_top, text="", bg=HUMAN_PANEL,
-                                               fg="#a9f0d0", font=("Segoe UI", 10, "bold"))
+                                               fg="#a9f0d0", font=(FONT, 10, "bold"))
         self.human_protection_label.pack(side="right")
         self.human_discards_label = tk.Label(player_top, text="", bg=HUMAN_PANEL,
-                                             fg="#e4cddd", font=("Segoe UI", 10))
+                                             fg="#e4cddd", font=(FONT, 10))
         self.human_discards_label.pack(side="right", padx=16)
         self.card_buttons = tk.Frame(human_panel, bg=HUMAN_PANEL)
         self.card_buttons.pack(fill="x", pady=(2, 0))
@@ -241,14 +243,14 @@ class LoveLetterGame:
                          highlightbackground=CARD_BORDER)
         frame.pack_propagate(False)
         tk.Label(frame, text=str(card), bg=color, fg="#593d3a",
-                 font=("Georgia", 17 if compact else 22, "bold")).pack(anchor="nw", padx=7, pady=(4, 0))
+                 font=(TITLE_FONT, 17 if compact else 22, "bold")).pack(anchor="nw", padx=7, pady=(4, 0))
         tk.Label(frame, text=card_name(card), bg=color, fg="#352b2b",
-                 font=("Georgia", 10 if compact else 12, "bold"), wraplength=width - 10).pack(expand=True)
+                 font=(TITLE_FONT, 10 if compact else 12, "bold"), wraplength=width - 10).pack(expand=True)
         if not compact:
             tk.Label(frame, text=CARD_INFO[card][1], bg=color, fg="#5b4a46",
-                     font=("Segoe UI", 7), wraplength=width - 14, justify="center").pack(padx=4)
+                     font=(FONT, 7), wraplength=width - 14, justify="center").pack(padx=4)
         tk.Label(frame, text="♥", bg=color, fg="#a44e5a",
-                 font=("Georgia", 15 if compact else 17)).pack(pady=(0, 4))
+                 font=(TITLE_FONT, 15 if compact else 17)).pack(pady=(0, 4))
         if command:
             # Highlight on hover, like the buttons of the BlackJack table.
             widgets = [frame] + frame.winfo_children()
@@ -269,7 +271,7 @@ class LoveLetterGame:
         dialog.configure(bg=FELT, padx=20, pady=16)
         dialog.transient(self.root)
         dialog.resizable(False, False)
-        tk.Label(dialog, text=prompt, bg=FELT, fg="#ffe6b8", font=("Segoe UI", 11, "bold"),
+        tk.Label(dialog, text=prompt, bg=FELT, fg="#ffe6b8", font=(FONT, 11, "bold"),
                  wraplength=420, justify="left").pack(anchor="w", pady=(0, 10))
         choice = {"value": None}
 
@@ -337,78 +339,89 @@ class LoveLetterGame:
         self.message.config(text="\n".join(self.log[-LOG_LINES:]))
 
     def refresh(self):
+        self._refresh_labels()
+        self._draw_deck()
+        self._draw_face_up()
+        self._draw_discards()
+        self._draw_hand()
+        self.new_button.config(text="New game" if self._match_over() else "New round",
+                               state="normal" if self.round_finished else "disabled")
+
+    def _refresh_labels(self):
         self.score_label.config(text=f"You  {self.scores[HUMAN]}  —  {self.scores[AI]}  AI"
                                      f"     •     target: {TARGET_SCORE}")
         self.deck_label.config(text=f"Deck: {len(self.deck)} card(s)")
-        if self.round_finished and self.reserve is not None:
-            self.reserve_label.config(text=f"Set aside: {card_text(self.reserve)}")
-        elif self.reserve is None:
-            self.reserve_label.config(text="Set aside: drawn")
+        if self.reserve is None:
+            reserve = "drawn"
+        elif self.round_finished:
+            reserve = card_text(self.reserve)
         else:
-            self.reserve_label.config(text="Set aside: face down")
-
-        if self.round_finished and self.hands[AI]:
-            self.ai_hand_label.config(text="Card in hand: " + card_text(self.hands[AI][0]))
-        else:
-            self.ai_hand_label.config(text="Card in hand: unknown")
+            reserve = "face down"
+        self.reserve_label.config(text=f"Set aside: {reserve}")
+        ai_card = card_text(self.hands[AI][0]) if self.round_finished and self.hands[AI] else "unknown"
+        self.ai_hand_label.config(text="Card in hand: " + ai_card)
         self.ai_protection_label.config(text="🛡 Protected" if self.protected[AI] else "")
         self.human_protection_label.config(text="🛡 Protected" if self.protected[HUMAN] else "")
         self.ai_discards_label.config(text="AI discards: " + self._discard_text(self.discards[AI]))
         self.human_discards_label.config(text="Your discards: " + self._discard_text(self.discards[HUMAN]))
 
+    def _draw_deck(self):
         self.deck_canvas.delete("all")
         if self.deck:
             self.deck_canvas.create_rectangle(18, 8, 96, 138, fill="#d8c49d", outline="#f3e4c5", width=3)
             self.deck_canvas.create_rectangle(24, 14, 90, 132, fill="#6b304b", outline="#f3e4c5", width=2)
-            self.deck_canvas.create_text(57, 72, text="♥", fill="#f5d9ad", font=("Georgia", 38, "bold"))
+            self.deck_canvas.create_text(57, 72, text="♥", fill="#f5d9ad", font=(TITLE_FONT, 38, "bold"))
         else:
             self.deck_canvas.create_rectangle(18, 8, 96, 138, fill="#174b40", outline="#6d9b83", width=2)
-            self.deck_canvas.create_text(57, 72, text="EMPTY", fill="#c5dfd0", font=("Segoe UI", 12, "bold"))
+            self.deck_canvas.create_text(57, 72, text="EMPTY", fill="#c5dfd0", font=(FONT, 12, "bold"))
 
-        for child in self.faceup_frame.winfo_children():
+    @staticmethod
+    def _clear(frame):
+        for child in frame.winfo_children():
             child.destroy()
+
+    def _draw_face_up(self):
+        self._clear(self.faceup_frame)
         tk.Label(self.faceup_frame, text="REMOVED FACE UP", bg=FELT_DARK, fg="#b7d9c9",
-                 font=("Segoe UI", 9, "bold")).pack(pady=(0, 6))
+                 font=(FONT, 9, "bold")).pack(pady=(0, 6))
         row = tk.Frame(self.faceup_frame, bg=FELT_DARK)
         row.pack()
         for card in self.face_up:
             self._make_card(row, card, compact=True).pack(side="left", padx=5)
 
-        for child in self.discard_area.winfo_children():
-            child.destroy()
+    def _draw_discards(self):
+        self._clear(self.discard_area)
         tk.Label(self.discard_area, text="LAST DISCARDS", bg=FELT_DARK, fg="#b7d9c9",
-                 font=("Segoe UI", 9, "bold")).pack(pady=(0, 6))
+                 font=(FONT, 9, "bold")).pack(pady=(0, 6))
         piles = tk.Frame(self.discard_area, bg=FELT_DARK)
         piles.pack()
         for title, player in (("YOU", HUMAN), ("AI", AI)):
             cards = self.discards[player]
             pile = tk.Frame(piles, bg=FELT_DARK)
             pile.pack(side="left", padx=12)
-            tk.Label(pile, text=title, bg=FELT_DARK, fg="#e8d8bd", font=("Segoe UI", 8, "bold")).pack()
+            tk.Label(pile, text=title, bg=FELT_DARK, fg="#e8d8bd", font=(FONT, 8, "bold")).pack()
             if cards:
                 self._make_card(pile, cards[-1], compact=True).pack(pady=3)
             else:
-                tk.Label(pile, text="—", bg=FELT_DARK, fg="#c5dfd0", font=("Segoe UI", 18)).pack(pady=28)
+                tk.Label(pile, text="—", bg=FELT_DARK, fg="#c5dfd0", font=(FONT, 18)).pack(pady=28)
 
-        for child in self.card_buttons.winfo_children():
-            child.destroy()
+    def _draw_hand(self):
+        self._clear(self.card_buttons)
         if self.current == HUMAN and not self.busy and self.human_drawn is not None:
             cards = [self.hands[HUMAN][0], self.human_drawn]
             for i, (card, caption) in enumerate(zip(cards, ("YOUR CARD  [1]", "DRAWN CARD  [2]"))):
-                holder = tk.Frame(self.card_buttons, bg=HUMAN_PANEL)
-                holder.pack(side="left", expand=True)
-                tk.Label(holder, text=caption, bg=HUMAN_PANEL, fg="#e9dce9",
-                         font=("Segoe UI", 8, "bold")).pack(pady=(0, 4))
-                self._make_card(holder, card, command=lambda idx=i: self.play_human(idx)).pack()
+                self._hand_card(card, caption, command=lambda idx=i: self.play_human(idx)).pack(
+                    side="left", expand=True)
         elif self.hands[HUMAN]:
-            holder = tk.Frame(self.card_buttons, bg=HUMAN_PANEL)
-            holder.pack(expand=True)
-            tk.Label(holder, text="YOUR CARD", bg=HUMAN_PANEL, fg="#e9dce9",
-                     font=("Segoe UI", 8, "bold")).pack(pady=(0, 4))
-            self._make_card(holder, self.hands[HUMAN][0]).pack()
+            self._hand_card(self.hands[HUMAN][0], "YOUR CARD").pack(expand=True)
 
-        self.new_button.config(text="New game" if self._match_over() else "New round",
-                               state="normal" if self.round_finished else "disabled")
+    def _hand_card(self, card, caption, command=None):
+        """A caption above a card in the player's panel (the run-loveletter driver relies on this layout)."""
+        holder = tk.Frame(self.card_buttons, bg=HUMAN_PANEL)
+        tk.Label(holder, text=caption, bg=HUMAN_PANEL, fg="#e9dce9",
+                 font=(FONT, 8, "bold")).pack(pady=(0, 4))
+        self._make_card(holder, card, command=command).pack()
+        return holder
 
     @staticmethod
     def _discard_text(cards):
@@ -493,27 +506,12 @@ class LoveLetterGame:
             return
         cards = [self.hands[HUMAN][0], self.human_drawn]
         played, kept = cards[index], cards[1 - index]
-        if self._must_play_countess(cards) and played != 7:
-            messagebox.showwarning("Countess", "You must play the Countess when you also hold the King or the Prince.")
+        if not self._human_may_play(cards, played):
             return
-        if played == 8 and not messagebox.askyesno("Princess", "Discarding the Princess knocks you out of the round. Play her anyway?"):
-            return
-
-        guess = target = None
-        if played == 1 and not self.protected[AI]:
-            guess = self.ask_guard_guess(cards)
-            if guess is None:
-                return
-        if played == 5:
-            if self.protected[AI]:
-                target = HUMAN
-                if kept == 8 and not messagebox.askyesno(
-                        "Prince", "The AI is protected: the Prince targets you and makes you discard the Princess. Play it anyway?"):
-                    return
-            else:
-                target = self.ask_prince_target(kept)
-                if target is None:
-                    return
+        choice = self._ask_effect_choice(cards, played, kept)
+        if choice is None:
+            return  # Dialog cancelled: nothing is played
+        guess, target = choice
 
         self.hands[HUMAN] = [kept]
         self.human_drawn = None
@@ -525,6 +523,29 @@ class LoveLetterGame:
         self._sound("play")
         self._apply_effect(HUMAN, played, guess=guess, target=target)
         self._end_turn(HUMAN)
+
+    def _human_may_play(self, cards, played):
+        """Countess rule and Princess confirmation."""
+        if self._must_play_countess(cards) and played != 7:
+            messagebox.showwarning("Countess", "You must play the Countess when you also hold the King or the Prince.")
+            return False
+        return played != 8 or messagebox.askyesno(
+            "Princess", "Discarding the Princess knocks you out of the round. Play her anyway?")
+
+    def _ask_effect_choice(self, cards, played, kept):
+        """Return (Guard guess, Prince target), or None when the player cancels."""
+        if played == 1 and not self.protected[AI]:
+            guess = self.ask_guard_guess(cards)
+            return None if guess is None else (guess, None)
+        if played != 5:
+            return None, None
+        if not self.protected[AI]:
+            target = self.ask_prince_target(kept)
+            return None if target is None else (None, target)
+        if kept == 8 and not messagebox.askyesno(
+                "Prince", "The AI is protected: the Prince targets you and makes you discard the Princess. Play it anyway?"):
+            return None
+        return None, HUMAN
 
     def ai_turn(self):
         self._after_id = None
@@ -548,59 +569,75 @@ class LoveLetterGame:
     def _must_play_countess(cards):
         return 7 in cards and (5 in cards or 6 in cards)
 
+    @staticmethod
+    def _says(player, human_text, ai_text):
+        """The text for an action of the human or of the AI."""
+        return human_text if player == HUMAN else ai_text
+
     def _apply_effect(self, player, card, guess=None, target=None):
         opponent = other(player)
-        own, opp = self.hands[player], self.hands[opponent]
-        human = player == HUMAN
-        shielded = self.protected[opponent]
-        if shielded and card in (1, 2, 3, 6):
-            self.log_event("The AI is protected: no effect." if human
-                           else "You are protected: no effect.")
-            return
-
-        if card == 1:
-            if guess == opp[0]:
-                self._eliminate(opponent, f"You name the {card_name(guess)}: correct, the AI is out!" if human
-                                else f"The AI names the {card_name(guess)}: correct, you are out!")
-            else:
-                self.log_event(f"You name the {card_name(guess)}: wrong." if human
-                               else f"The AI names the {card_name(guess)}: wrong.")
-        elif card == 2:
-            if human:
-                self.log_event(f"You look at the AI's hand: {card_text(opp[0])}.")
-                messagebox.showinfo("Priest", f"The AI holds: {card_text(opp[0])}")
-            else:
-                self.ai_known = opp[0]
-                self.log_event("The AI looks at your hand.")
-        elif card == 3:
-            mine, theirs = own[0], opp[0]
-            if mine == theirs:
-                self.ai_known = self.hands[HUMAN][0]
-                self.log_event(f"Baron: tie ({mine} against {theirs}), nobody is out.")
-            else:
-                loser = player if mine < theirs else opponent
-                human_card, ai_card = self.hands[HUMAN][0], self.hands[AI][0]
-                self._eliminate(loser, f"Baron: your {card_text(human_card)} against the AI's "
-                                       f"{card_text(ai_card)}, "
-                                       + ("you are out." if loser == HUMAN else "the AI is out."))
-        elif card == 4:
-            self.protected[player] = True
-            self.log_event("You are protected until your next turn." if human
-                           else "The AI is protected until its next turn.")
+        if self.protected[opponent] and card in (1, 2, 3, 6):
+            self.log_event(self._says(player, "The AI is protected: no effect.", "You are protected: no effect."))
+        elif card == 1:
+            self._guard(player, opponent, guess)
         elif card == 5:
-            if target is None or (target == opponent and shielded):
-                target = player if shielded else opponent
-            if target == HUMAN:
-                self.ai_known = None
-            self._force_discard(target)
-        elif card == 6:
-            own[0], opp[0] = opp[0], own[0]
-            self.ai_known = self.hands[HUMAN][0]  # The AI knows the card it gave or took
-            self.log_event(f"You trade hands with the AI: you receive the {card_text(own[0])}." if human
-                           else f"The AI trades hands with you: you receive the {card_text(opp[0])}.")
-        elif card == 8:
-            self._eliminate(player, "You discard the Princess: you are out." if human
-                            else "The AI discards the Princess: it is out.")
+            self._prince(player, opponent, target)
+        else:
+            effect = {2: self._priest, 3: self._baron, 4: self._handmaid, 6: self._king, 8: self._princess}.get(card)
+            if effect:  # The Countess has no effect
+                effect(player, opponent)
+
+    def _guard(self, player, opponent, guess):
+        name = card_name(guess)
+        if guess == self.hands[opponent][0]:
+            self._eliminate(opponent, self._says(player, f"You name the {name}: correct, the AI is out!",
+                                                 f"The AI names the {name}: correct, you are out!"))
+        else:
+            self.log_event(self._says(player, f"You name the {name}: wrong.", f"The AI names the {name}: wrong."))
+
+    def _priest(self, player, opponent):
+        seen = self.hands[opponent][0]
+        if player == HUMAN:
+            self.log_event(f"You look at the AI's hand: {card_text(seen)}.")
+            messagebox.showinfo("Priest", f"The AI holds: {card_text(seen)}")
+        else:
+            self.ai_known = seen
+            self.log_event("The AI looks at your hand.")
+
+    def _baron(self, player, opponent):
+        mine, theirs = self.hands[player][0], self.hands[opponent][0]
+        if mine == theirs:
+            self.ai_known = self.hands[HUMAN][0]
+            self.log_event(f"Baron: tie ({mine} against {theirs}), nobody is out.")
+            return
+        loser = player if mine < theirs else opponent
+        human_card, ai_card = self.hands[HUMAN][0], self.hands[AI][0]
+        self._eliminate(loser, f"Baron: your {card_text(human_card)} against the AI's {card_text(ai_card)}, "
+                               + self._says(loser, "you are out.", "the AI is out."))
+
+    def _handmaid(self, player, _opponent):
+        self.protected[player] = True
+        self.log_event(self._says(player, "You are protected until your next turn.",
+                                  "The AI is protected until its next turn."))
+
+    def _prince(self, player, opponent, target):
+        shielded = self.protected[opponent]
+        if target is None or (target == opponent and shielded):
+            target = player if shielded else opponent
+        if target == HUMAN:
+            self.ai_known = None
+        self._force_discard(target)
+
+    def _king(self, player, opponent):
+        own, opp = self.hands[player], self.hands[opponent]
+        own[0], opp[0] = opp[0], own[0]
+        self.ai_known = self.hands[HUMAN][0]  # The AI knows the card it gave or took
+        self.log_event(self._says(player, f"You trade hands with the AI: you receive the {card_text(own[0])}.",
+                                  f"The AI trades hands with you: you receive the {card_text(opp[0])}."))
+
+    def _princess(self, player, _opponent):
+        self._eliminate(player, self._says(player, "You discard the Princess: you are out.",
+                                           "The AI discards the Princess: it is out."))
 
     def _force_discard(self, victim):
         hand = self.hands[victim]
@@ -689,36 +726,61 @@ class LoveLetterGame:
 
     @staticmethod
     def _score_ai_card(card, kept, known, shielded, left, total):
-        if card == 8:
-            return -1000, None, None
+        """Return (score, Guard guess, Prince target) for playing `card` and keeping `kept`."""
         if card == 1:
-            if shielded:
-                return 1, None, None
-            if known is not None and known != 1:
-                return 100, known, None
-            guesses = [v for v in GUESSABLE if left.get(v, 0) > 0] or GUESSABLE
-            weight = max(left.get(v, 0) for v in guesses)
-            guess = random.choice([v for v in guesses if left.get(v, 0) == weight])
-            return 8 + 40 * weight / total, guess, None
-        if card == 2:
-            return (1, None, None) if shielded else (2 if known is not None else 6, None, None)
+            return LoveLetterGame._score_guard(known, shielded, left, total)
         if card == 3:
-            if shielded:
-                return 1.5, None, None
-            if known is not None:
-                return (90 if kept > known else -500 if kept < known else 1), None, None
+            return LoveLetterGame._score_baron(kept, known, shielded, left, total), None, None
+        if card == 5:
+            return LoveLetterGame._score_prince(kept, known, shielded)
+        return LoveLetterGame._score_other(card, kept, known, shielded), None, None
+
+    @staticmethod
+    def _score_guard(known, shielded, left, total):
+        if shielded:
+            return 1, None, None
+        if known is not None and known != 1:
+            return 100, known, None
+        guesses = [v for v in GUESSABLE if left.get(v, 0) > 0] or GUESSABLE
+        weight = max(left.get(v, 0) for v in guesses)
+        guess = random.choice([v for v in guesses if left.get(v, 0) == weight])
+        return 8 + 40 * weight / total, guess, None
+
+    @staticmethod
+    def _score_baron(kept, known, shielded, left, total):
+        if shielded:
+            return 1.5
+        if known is None:
             wins = sum(n for v, n in left.items() if v < kept)
             losses = sum(n for v, n in left.items() if v > kept)
-            return 5 + 40 * (wins - losses) / total, None, None
-        if card == 4:
-            return 7, None, None
-        if card == 5:
-            if shielded:
-                return (-1000 if kept == 8 else 3 - kept * 0.5), None, AI
+            return 5 + 40 * (wins - losses) / total
+        if kept > known:
+            return 90
+        if kept < known:
+            return -500
+        return 1
+
+    @staticmethod
+    def _score_prince(kept, known, shielded):
+        if not shielded:
             return (95 if known == 8 else 5), None, HUMAN
+        if kept == 8:
+            return -1000, None, AI  # The Prince would come back on the AI and its Princess
+        return 3 - kept * 0.5, None, AI
+
+    @staticmethod
+    def _score_other(card, kept, known, shielded):
+        if card == 8:
+            return -1000
+        if card == 4:
+            return 7
+        if card == 2:
+            if shielded:
+                return 1
+            return 2 if known is not None else 6
         if card == 6:
-            return (1 if shielded else 6 - kept), None, None
-        return 2, None, None  # Countess played freely: harmless
+            return 1 if shielded else 6 - kept
+        return 2  # Countess played freely: harmless
 
 
 if __name__ == "__main__":
