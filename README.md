@@ -7,7 +7,7 @@ A desktop adaptation of the Love Letter card game in Python/Tkinter: you against
 ## Requirements
 
 - Python 3 with Tkinter (included in the standard Windows and macOS installers; on Debian/Ubuntu: `sudo apt install python3-tk`).
-- No third-party package. On Windows, the game plays system sounds (they can be turned off with the "Sounds" box).
+- No third-party package. The interface uses the [Poppins](https://fonts.google.com/specimen/Poppins) font when it is installed, and Segoe UI otherwise. On Windows, the game plays system sounds (they can be turned off with the "Sounds" box).
 
 ## Play
 

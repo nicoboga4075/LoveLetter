@@ -13,7 +13,7 @@ No third-party dependency: Python 3 + Tkinter (system sounds on Windows).
 import random
 import tkinter as tk
 from collections import Counter
-from tkinter import ttk, messagebox
+from tkinter import font as tkfont, messagebox, ttk
 
 try:
     import winsound
@@ -53,8 +53,16 @@ CARD_BORDER_HOVER = "#ffcf5a"
 
 FELT, FELT_DARK, PANEL = "#145044", "#0d4238", "#1c5b4c"
 HUMAN_PANEL, HEADER = "#4d3450", "#172d2a"
-FONT = "Segoe UI"
+FONT = "Poppins"  # Falls back to FALLBACK_FONT where Poppins is not installed (see use_installed_font)
+FALLBACK_FONT = "Segoe UI"
 TITLE_FONT = "Georgia"
+
+
+def use_installed_font(root):
+    """Keep Poppins if it is installed, otherwise switch to the fallback font (needs a Tk root)."""
+    global FONT
+    if FONT not in tkfont.families(root):
+        FONT = FALLBACK_FONT
 
 
 def other(player):
@@ -83,6 +91,7 @@ def unseen_counts(visible):
 class LoveLetterGame:
     def __init__(self, root):
         self.root = root
+        use_installed_font(root)
         self.scores = {HUMAN: 0, AI: 0}
         self.round_number = 0
         self.next_starter = HUMAN
@@ -137,7 +146,7 @@ class LoveLetterGame:
                                     font=(FONT, 13, "bold"))
         self.score_label.pack(side="right")
 
-        body = tk.Frame(self.root, bg=FELT, padx=22, pady=10)
+        body = tk.Frame(self.root, bg=FELT, padx=22, pady=6)
         body.pack(fill="both", expand=True)
 
         # Packed first, at the bottom, so it stays visible on small screens.
@@ -151,12 +160,12 @@ class LoveLetterGame:
 
         self.status = tk.Label(body, text="", bg=FELT, fg="#ffe6b8",
                                font=(FONT, 15, "bold"), wraplength=1050)
-        self.status.pack(fill="x", pady=(0, 8))
+        self.status.pack(fill="x", pady=(0, 4))
 
         # Opponent area
-        ai_panel = tk.Frame(body, bg=PANEL, padx=18, pady=10,
+        ai_panel = tk.Frame(body, bg=PANEL, padx=18, pady=6,
                             highlightthickness=2, highlightbackground="#4b8c75")
-        ai_panel.pack(fill="x", pady=4)
+        ai_panel.pack(fill="x", pady=2)
         top_ai = tk.Frame(ai_panel, bg=PANEL)
         top_ai.pack(fill="x")
         tk.Label(top_ai, text="♛  OPPONENT / AI", bg=PANEL, fg="#f5d9ad",
@@ -172,9 +181,9 @@ class LoveLetterGame:
         self.ai_discards_label.pack(side="right", padx=16)
 
         # Central board: face-up cards, deck and discard piles.
-        table = tk.Frame(body, bg=FELT_DARK, padx=18, pady=10,
+        table = tk.Frame(body, bg=FELT_DARK, padx=18, pady=6,
                          highlightthickness=2, highlightbackground="#347565")
-        table.pack(fill="both", expand=True, pady=8)
+        table.pack(fill="both", expand=True, pady=4)
         table_cards = tk.Frame(table, bg=FELT_DARK)
         table_cards.pack(fill="both", expand=True)
         self.faceup_frame = tk.Frame(table_cards, bg=FELT_DARK)
@@ -195,12 +204,12 @@ class LoveLetterGame:
         self.message = tk.Label(table, text="", bg=FELT_DARK, fg="#ffe6b8",
                                 font=(FONT, 10, "bold"), wraplength=1000,
                                 justify="center", height=LOG_LINES)
-        self.message.pack(fill="x", pady=(8, 0))
+        self.message.pack(fill="x", pady=(4, 0))
 
         # Player area
-        human_panel = tk.Frame(body, bg=HUMAN_PANEL, padx=18, pady=10,
+        human_panel = tk.Frame(body, bg=HUMAN_PANEL, padx=18, pady=6,
                                highlightthickness=2, highlightbackground="#a67a91")
-        human_panel.pack(fill="x", pady=4)
+        human_panel.pack(fill="x", pady=2)
         player_top = tk.Frame(human_panel, bg=HUMAN_PANEL)
         player_top.pack(fill="x")
         tk.Label(player_top, text="♥  YOUR HAND", bg=HUMAN_PANEL, fg="#ffe0e8",
@@ -248,7 +257,7 @@ class LoveLetterGame:
                  font=(TITLE_FONT, 10 if compact else 12, "bold"), wraplength=width - 10).pack(expand=True)
         if not compact:
             tk.Label(frame, text=CARD_INFO[card][1], bg=color, fg="#5b4a46",
-                     font=(FONT, 7), wraplength=width - 14, justify="center").pack(padx=4)
+                     font=(FONT, 7), wraplength=width - 8, justify="center").pack(padx=2)
         tk.Label(frame, text="♥", bg=color, fg="#a44e5a",
                  font=(TITLE_FONT, 15 if compact else 17)).pack(pady=(0, 4))
         if command:
