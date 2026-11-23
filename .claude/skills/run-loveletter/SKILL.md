@@ -42,8 +42,8 @@ PYTHONIOENCODING=utf-8 .venv/Scripts/python .claude/skills/run-loveletter/driver
 | `--rounds N` | play N rounds (1 by default), clicking "New round" between them; stops at the end of the game |
 | `--seed N` | seeds the shuffle, the AI and the driver: the same seed replays the same run, line for line |
 | `--pick smart\|left\|right\|random` | card to click; `smart` (default) never plays the Princess and otherwise plays the lower card. The Countess is always played when forced |
-| `--guess NAME` | card whose value is named in the Guard / Bishop dialog (`baron`, `spy`...; random by default and when that card is not in the edition) |
-| `--target ai\|self\|random` | button clicked in the "Choose a player" dialogs: the first AI offered (default), "Yourself" when offered (Prince, Cardinal), or random |
+| `--guess NAME` | card clicked among those the Guard / Bishop lay over the table (`baron`, `spy`...; random by default and when that card is not in the edition) |
+| `--target ai\|self\|random` | player chosen when a card asks for one: the first AI's card clicked (default), your own card when you may choose yourself (Prince, Cardinal), or random (including "Nobody else" for the Baroness) |
 | `--keep high\|first` | card kept in the Chancellor dialog: the highest value (default) or the card already in hand |
 | `--edition classic\|2019\|premium` | edition, set like the footer's "Edition" list before a "Restart" |
 | `--players N` | number of players, you included; kept in the edition's range (classic 2-4, 2019 2-6, premium 5-8) |
@@ -53,20 +53,24 @@ PYTHONIOENCODING=utf-8 .venv/Scripts/python .claude/skills/run-loveletter/driver
   dialog answer, every message box text (`[showinfo] Round lost: ...`), the
   score after each round, then the board's event log of the last round.
 - Screenshots are numbered in order: `01_start.png`, `02_turn1.png` (the card
-  about to be clicked is hovered, gold border), `03_dialog_Guard.png`,
+  about to be clicked is hovered, gold border), `03_choice_value.png` (the Guard prompt over the table), `choice_target.png` (the AIs to click, in gold),
   `05_box_Priest.png`, `07_round_end.png`... **Look at them**: the cards, the
   protection badges and the layout are only visible there.
 - A round takes a few seconds (the AI waits `AI_DELAY_MS` = 0.9 s per turn).
 
 For another scenario, subclass or copy `Driver`: `shot(name, widget)`,
 `choose(cards)`, `answer_dialogs()` and `step()` are the pieces. The driver
-relies on the UI's structure: dialog titles `Guard` / `Bishop` (value),
-`Choose a player — <Card>` (target) and `Chancellor`; value options reading
-`"<value> · <Name> / <Name>  —  ..."` (matched by name, since the value depends
-on the edition); target options naming the AIs first, then `Yourself...` and
-`Nobody else`; Chancellor options ending with `(<value>)` and no Cancel button
-(the driver skips any button labelled `Cancel`); `card_buttons` holders laid
-out as `[caption, card frame]`; `new_button`; `edition_var` / `players_var` /
+relies on the UI's structure: `game.choice` (a choice in progress on the
+board: `kind` "target" or "value", `targets`); targets chosen by
+`event_generate("<Button-1>")` on the AI's card canvas
+(`opponent_widgets[player][4]`) or on your own card; `game.prompt`, the frame
+over the table, with `game.prompt_cards` (the `(card, frame)` pairs the Guard
+and the Bishop show; the driver clicks the name label, matched with
+`--guess`) or a `Nobody else` button, and a `✕` label in the top right
+corner that cancels (`game.prompt_close`); the `Chancellor` dialog, the only
+one left, with options ending with `(<value>)` and no Cancel button; `card_buttons` holders laid
+out as `[caption, card frame]`, with the card name as the frame's second
+child (with or without a picture from `portraits/`); `new_button`; `edition_var` / `players_var` /
 `_update_players_box()` for the settings. Update the driver when you change those in `LoveLetter.py`.
 
 ## Run (human)
@@ -83,7 +87,7 @@ A 1180x800 window opens. Close it to quit.
 python -m unittest
 ```
 
-60 tests, 30 to 60 s depending on the machine load; they open a hidden Tk window.
+69 tests, 20 to 60 s depending on the machine load; they open a hidden Tk window.
 
 ## Gotchas
 
@@ -101,7 +105,12 @@ python -m unittest
   started the next round before the screenshot. `shot(..., events=False)`
   uses `update_idletasks()` there. Side effect: `box_*.png` can show a few
   stray pixels where widgets were just destroyed.
-- **`event_generate` ignores `grab_set()`.** While the Guard / Prince dialog
+- **Choices wait in a nested event loop.** `ask_target` / `ask_guard_guess`
+  block in `root.wait_variable` while the window keeps running, so
+  `answer_dialogs()` answers them from an `after` callback (`answer_choice`,
+  once per choice thanks to `self.answering`), and `step()` does nothing while
+  `game.choice` is set.
+- **`event_generate` ignores `grab_set()`.** While the Chancellor dialog
   is open (it blocks in `wait_window`), a click generated on a card would
   still go through and play again. `step()` does nothing while a `Toplevel`
   exists; `answer_dialogs()` polls every 200 ms and invokes the button.

@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 .venv/
+# Your own pictures; the shipped ones (see portraits/CREDITS.md) are tracked
+portraits/*
+!portraits/README.md
+!portraits/CREDITS.md

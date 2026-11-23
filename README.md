@@ -18,13 +18,17 @@ python LoveLetter.py
 | Action | Mouse | Keyboard |
 | --- | --- | --- |
 | Play your card / the drawn card | Click the card | `1` / `2` |
-| Choose a player or a value | Click it in the dialog | — |
+| Choose a player for your card | Click the AI's card (or one of your cards to choose yourself) | `1` / `2` for yourself |
+| Name a card (Guard, Bishop) | Click it among the cards laid over the table | — |
+| Cancel the card being played | The ✕ in the corner of the prompt, or right click | `Esc` |
 | Next round (once the round is over) | "New round" | `Enter` |
 | Rules of the current edition | "Rules" | `F1` |
 | Start the game over | "Restart" | — |
 | Change the edition or the number of players | "Edition" and "Players" lists, then "Restart" | — |
 
-Each card drawn flies from the deck to the hand of its player. Your tokens of affection are shown as hearts at the top right, and each AI's in its panel. The AI panels also show their discards, the protection (🛡), the Jester token (♣), the player whose turn it is (▶) and the players knocked out of the round. The side panel counts the copies of each card you have not seen yet (the AIs' cards are among them), and keeps the history of every move of the game.
+Each card shows its character, a detail of a public-domain Renaissance or Baroque painting (Holbein, Titian, Velázquez, Vermeer, Raphael...; sources in [portraits/CREDITS.md](portraits/CREDITS.md)), with its emblem in the corner. You can replace any picture with your own in the `portraits/` folder, as explained in [portraits/README.md](portraits/README.md).
+
+Each card drawn flies from the deck to the hand of its player. Your tokens of affection are shown as hearts at the top right, and each AI's in its panel. Each AI panel shows the AI's card, in the middle: face down during the round (with a green frame and a shield while it is protected), face up with a blue frame while you know it (Priest, Baroness, King, Cardinal, tied Baron), and face up once the AI is knocked out or the round is over. Cards that choose a player do not open a window: the AIs you can choose light up in gold and you click their card. The panels also show the discards, the protection (🛡), the Jester token (♣), the player whose turn it is (▶) and the players knocked out of the round. The side panel counts the copies of each card you have not seen yet (the AIs' cards are among them), and keeps the history of every move of the game.
 
 ## Modes
 
@@ -91,5 +95,6 @@ LoveLetter.py            The game: rules, AI and interface
 tests/test_loveletter.py Rule tests
 .claude/skills/          Driver that plays the real window and takes screenshots (for Claude Code)
 docs/screenshot.png      Screenshot for this README
+portraits/               Character pictures (public-domain paintings, credits) and your own
 CLAUDE.md                Guidance for Claude Code
 ```

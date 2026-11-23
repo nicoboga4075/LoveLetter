@@ -54,6 +54,7 @@ class Driver:
         for old in self.out.glob("*.png"):
             old.unlink()
         self.n = 0
+        self.answering = False
         self.turn = 0
         self.rounds_done = 0
         self.rng = random.Random(args.seed)
@@ -95,34 +96,63 @@ class Driver:
         log(f"  [screenshot] {path}")
 
     def answer_dialogs(self):
-        """Poll for the Guard / Prince dialogs (they block in wait_window)."""
+        """Poll for the choices: on the board (target to click, value prompt over the table)
+        or in a dialog (the Chancellor, which blocks in wait_window)."""
+        g = self.game
+        if g.choice is not None and not self.answering:
+            self.answering = True  # One answer per choice: the next poll may come before it closes
+            self.root.after(0, self.answer_choice)
         for dialog in [w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel)]:
             buttons = [b for b in dialog.winfo_children()
                        if isinstance(b, ttk.Button) and b.cget("text") != "Cancel"]
             self.shot(f"dialog_{dialog.title()}", dialog)
-            if dialog.title() in ("Guard", "Bishop"):
-                # Options read "<value> · <name> / <name>  —  <n> unseen"; the value depends on the edition
-                def names(b):
-                    return [n.strip().lower() for n in b.cget("text").split("·", 1)[1].split("—")[0].split("/")]
-                matching = [b for b in buttons if self.a.guess in names(b)] if self.a.guess else []
-                button = matching[0] if matching else self.rng.choice(buttons)
-            elif dialog.title().startswith("Choose a player"):
-                # One button per player ("The AI" / "AI 2"...), then "Yourself..." (Prince, Cardinal)
-                # and "Nobody else" (second player of the Baroness)
-                others = [b for b in buttons if not b.cget("text").startswith(("Yourself", "Nobody"))]
-                mine = [b for b in buttons if b.cget("text").startswith("Yourself")]
-                if self.a.target == "self" and mine:
-                    button = mine[0]
-                elif self.a.target == "random":
-                    button = self.rng.choice(buttons)
-                else:
-                    button = (others or buttons)[0]
-            elif dialog.title() == "Chancellor":  # "Keep the <name> (<value>)", card in hand first
-                ranks = [int(b.cget("text").rsplit("(", 1)[1].rstrip(")")) for b in buttons]
-                button = buttons[0] if self.a.keep == "first" else buttons[ranks.index(max(ranks))]
+            # Chancellor: "Keep the <name> (<value>)", card in hand first
+            ranks = [int(b.cget("text").rsplit("(", 1)[1].rstrip(")")) for b in buttons]
+            button = buttons[0] if self.a.keep == "first" else buttons[ranks.index(max(ranks))]
             log(f"[dialog] {dialog.title()}: {button.cget('text')}")
             button.invoke()
         self.root.after(200, self.answer_dialogs)
+
+    def answer_choice(self):
+        g = self.game
+        choice = g.choice
+        if choice is None:
+            self.answering = False
+            return
+        buttons = [w for row in g.prompt.winfo_children() for w in [row] + row.winfo_children()
+                   if isinstance(w, ttk.Button) and not w.cget("text").startswith("Cancel")]
+        if choice["kind"] == "value":
+            self.shot("choice_value")
+            # The cards of the deck (but the Guard) over the table: click the one to name
+            cards = g.prompt_cards
+            matching = [w for c, w in cards if ll.card_name(c).lower() == self.a.guess] if self.a.guess else []
+            widget = matching[0] if matching else self.rng.choice([w for _c, w in cards])
+            name = widget.winfo_children()[1]  # The card name, second child of the card frame
+            log(f"[choice] value: clicking the {name.cget('text')} card")
+            self.answering = False
+            name.event_generate("<Button-1>")
+            return
+        # A player to choose: click the AI's card, or one of your cards for yourself
+        # ("Nobody else" is a button over the table, for the Baroness's second player)
+        targets = choice["targets"]
+        ais = [p for p in targets if p != ll.HUMAN]
+        if self.a.target == "self" and ll.HUMAN in targets:
+            target = ll.HUMAN
+        elif self.a.target == "random":
+            target = self.rng.choice(targets + (["none"] if buttons else []))
+        else:
+            target = ais[0] if ais else ll.HUMAN
+        self.shot("choice_target")
+        self.answering = False
+        if target == "none":
+            log("[choice] target: nobody else")
+            buttons[0].invoke()
+        elif target == ll.HUMAN:
+            log("[choice] target: yourself (clicking your card)")
+            g.card_buttons.winfo_children()[0].winfo_children()[1].winfo_children()[1].event_generate("<Button-1>")
+        else:
+            log(f"[choice] target: clicking {g._label(target)}'s card")
+            g.opponent_widgets[target][4].event_generate("<Button-1>")
 
     def choose(self, cards):
         if self.game._must_play_countess(cards):
@@ -144,7 +174,7 @@ class Driver:
 
     def step(self):
         g = self.game
-        if self.dialog_open():
+        if self.dialog_open() or g.choice is not None:
             pass  # answer_dialogs() handles it; event_generate ignores the dialog's grab
         elif g.round_finished:
             self.rounds_done += 1

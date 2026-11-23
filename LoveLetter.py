@@ -16,6 +16,7 @@ No third-party dependency: Python 3 + Tkinter (system sounds on Windows).
 import random
 import tkinter as tk
 from collections import Counter
+from pathlib import Path
 from tkinter import font as tkfont, messagebox, ttk
 
 try:
@@ -91,6 +92,14 @@ EDITIONS = {
 AI_DELAY_MS = 900  # Pause before an AI plays, so the player can follow (the draw animation included)
 DRAW_STEPS, DRAW_STEP_MS = 14, 22  # Draw animation: a card back flies from the deck in about 0.3 s
 CARD_SIZE, COMPACT_SIZE = (140, 168), (92, 128)  # Outer size of the cards (border included), see _make_card
+MINI_SIZE = (42, 58)  # The card in an AI's panel: face down, face up at the end of the round
+PROTECTED_COLOR = "#a9f0d0"
+KNOWN_COLOR = "#9cc8ff"  # Frame of an AI's card you have seen (Priest, Baroness, Cardinal...)
+# Optional pictures of the characters, supplied by the player (none ship with the game): a file
+# named after the card ("guard.png", "dowager_queen.jpg"...) in this folder is shown on the card.
+PORTRAIT_DIR = Path(__file__).resolve().with_name("portraits")
+PORTRAIT_EXTENSIONS = (".png", ".gif", ".jpg", ".jpeg", ".webp")  # JPEG and WebP need Pillow
+PORTRAIT_SIZE, PORTRAIT_COMPACT_SIZE = (124, 52), (80, 52)
 SIDE_WIDTH = 270  # Width of the side panel (cards left and history)
 
 HUMAN, AI = "human", "ai"
@@ -145,6 +154,13 @@ def card_text(card, ranks=CLASSIC_RANKS):
     return f"{card_name(card)} ({ranks[card]})"
 
 
+def portrait_file(card):
+    """The picture of `card` in PORTRAIT_DIR, or None."""
+    stem = card_name(card).lower().replace(" ", "_")
+    return next((path for ext in PORTRAIT_EXTENSIONS
+                 if (path := PORTRAIT_DIR / (stem + ext)).is_file()), None)
+
+
 def guessable(counts, ranks=CLASSIC_RANKS):
     """Values the Guard can name: every value of the deck but 1."""
     return sorted({ranks[card] for card in counts if ranks[card] != 1})
@@ -179,6 +195,8 @@ class LoveLetterGame:
         self._set_edition("classic", 2)
         self._after_id = None
         self._flyer = None  # Card back of the draw animation
+        self._portraits = {}  # (card, size) -> PhotoImage or None, cleared by restart()
+        self.choice = None  # Choice in progress on the board (target to click, value to name), see _wait_choice
         self.draw_slot = None  # Empty slot in your hand where the drawn card lands
 
         # Round state, set by new_round().
@@ -211,6 +229,7 @@ class LoveLetterGame:
         except tk.TclError:
             pass
         style.configure("TButton", font=(FONT, 10, "bold"), padding=8)
+        style.configure("Choice.TButton", font=(FONT, 9, "bold"), padding=(8, 3), justify="center")
         style.configure("TCheckbutton", background=FELT, foreground="#f5e8cb",
                         font=(FONT, 10, "bold"))
         style.map("TCheckbutton", background=[("active", FELT)])
@@ -281,7 +300,7 @@ class LoveLetterGame:
         self.card_buttons.pack(fill="x", pady=(2, 0))
 
         # Central board: face-up cards, deck and discard piles.
-        table = tk.Frame(main, bg=FELT_DARK, padx=18, pady=6,
+        self.table = table = tk.Frame(main, bg=FELT_DARK, padx=18, pady=3,
                          highlightthickness=2, highlightbackground="#347565")
         table.pack(fill="both", expand=True, pady=4)
         table_cards = tk.Frame(table, bg=FELT_DARK)
@@ -293,10 +312,10 @@ class LoveLetterGame:
         # The deck is drawn at the size of the cards on the board.
         self.deck_canvas = tk.Canvas(middle, width=COMPACT_SIZE[0], height=COMPACT_SIZE[1], bg=FELT_DARK,
                                      highlightthickness=0)
-        self.deck_canvas.pack(pady=(18, 0))
+        self.deck_canvas.pack(pady=(4, 0))
         self.deck_label = tk.Label(middle, text="", bg=FELT_DARK, fg="#f5e8cb",
                                    font=(FONT, 10, "bold"))
-        self.deck_label.pack(pady=2)
+        self.deck_label.pack(pady=(2, 0))
         self.reserve_label = tk.Label(middle, text="", bg=FELT_DARK, fg="#b7d9c9",
                                       font=(FONT, 9))
         self.reserve_label.pack()
@@ -313,23 +332,41 @@ class LoveLetterGame:
             self.opponents.grid_columnconfigure(column, weight=1 if column < columns else 0,
                                                 uniform="opponent" if column < columns else "")
         for i, player in enumerate(ais):
-            panel = tk.Frame(self.opponents, bg=PANEL, padx=12 if columns > 1 else 18, pady=3,
+            narrow = columns > 1
+            panel = tk.Frame(self.opponents, bg=PANEL, padx=8 if narrow else 18, pady=3,
                              highlightthickness=2, highlightbackground="#4b8c75")
             panel.grid(row=i // columns, column=i % columns, sticky="nsew", padx=2, pady=2)
-            top = tk.Frame(panel, bg=PANEL)
-            top.pack(fill="x")
-            title = "♛  OPPONENT / AI" if columns == 1 else f"♛  {self._label(player).upper()}"
-            tk.Label(top, text=title, bg=PANEL, fg="#f5d9ad",
-                     font=(TITLE_FONT, 14 if columns == 1 else 11, "bold")).pack(side="left")
-            tokens = tk.Label(top, bg=PANEL, fg="#ffc7d1", font=(EMBLEM_FONT, 11))
-            tokens.pack(side="right")
-            status = tk.Label(top, bg=PANEL, fg="#a9f0d0" if columns > 1 else "#f5f1df",
-                              font=(FONT, 9, "bold") if columns > 1 else (FONT, 11))
-            status.pack(side="right" if columns > 1 else "left", padx=8 if columns > 1 else 24)
-            discards = tk.Label(panel, bg=PANEL, fg="#c5e1d4", font=(FONT, 9 if columns > 1 else 10),
-                                anchor="w")
-            discards.pack(fill="x")
-            self.opponent_widgets[player] = (panel, tokens, status, discards)
+            # Name and discards on the left, the AI's card in the middle (always on show, face down
+            # during the round: see _draw_mini_card), tokens and state on the right. The two side
+            # columns share the rest of the width equally, so the card stays centered.
+            panel.grid_columnconfigure(0, weight=1, uniform="side")
+            panel.grid_columnconfigure(2, weight=1, uniform="side")
+            panel.grid_rowconfigure(0, weight=1)
+            left = tk.Frame(panel, bg=PANEL)
+            left.grid(row=0, column=0, sticky="nsew")
+            card = tk.Canvas(panel, width=MINI_SIZE[0], height=MINI_SIZE[1], bg=PANEL, highlightthickness=0)
+            card.grid(row=0, column=1, padx=8 if narrow else 16)
+            right = tk.Frame(panel, bg=PANEL)
+            right.grid(row=0, column=2, sticky="nsew")
+            title = "♛  OPPONENT / AI" if not narrow else self._label(player).upper()  # Narrow panels: no crown
+            tk.Label(left, text=title, bg=PANEL, fg="#f5d9ad",
+                     font=(TITLE_FONT, 11 if narrow else 14, "bold")).pack(anchor="w")
+            discards = tk.Label(left, bg=PANEL, fg="#c5e1d4", font=(FONT, 8 if narrow else 10),
+                                anchor="w", justify="left")
+            discards.pack(anchor="w", fill="x", pady=(2, 0))
+            # Wrap the discards to the column, which is narrow with five AIs or more.
+            left.bind("<Configure>", lambda e, label=discards: label.config(wraplength=max(e.width, 40)))
+            tokens = tk.Label(right, bg=PANEL, fg="#ffc7d1", font=(EMBLEM_FONT, 11))
+            tokens.pack(anchor="e")
+            status = tk.Label(right, bg=PANEL, fg=PROTECTED_COLOR if narrow else "#f5f1df",
+                              font=(FONT, 8, "bold") if narrow else (FONT, 10), justify="right")
+            status.pack(anchor="e", pady=(2, 0))
+            self.opponent_widgets[player] = (panel, tokens, status, discards, card)
+            # Clicking anywhere on the panel chooses this AI when a card asks for a player.
+            widgets = [panel]
+            for widget in widgets:
+                widgets.extend(widget.winfo_children())
+                widget.bind("<Button-1>", lambda _e, p=player: self._player_clicked(p))
 
     def _build_side_panel(self, body):
         """Right column: copies of each card not seen yet, then the history of the game."""
@@ -370,6 +407,8 @@ class LoveLetterGame:
         self.root.bind("1", lambda _e: self.play_human(0))
         self.root.bind("2", lambda _e: self.play_human(1))
         self.root.bind("<F1>", lambda _e: self.show_rules())
+        self.root.bind("<Escape>", lambda _e: self._cancel_choice())
+        self.root.bind("<Button-3>", lambda _e: self._cancel_choice())
         self.root.bind("<Return>", lambda _e: self.new_round() if self.round_finished else None)
 
     def _heart_icon(self, size=32):
@@ -387,30 +426,93 @@ class LoveLetterGame:
         return img
 
     def _make_card(self, parent, card, compact=False, command=None):
+        """A card: value, name, effect (full size only) and emblem, plus the character's
+        picture when there is one in PORTRAIT_DIR. The name is always the second child
+        of the frame (the run-loveletter driver clicks it)."""
         width, height = COMPACT_SIZE if compact else CARD_SIZE
         color = CARD_COLORS[card]
         frame = tk.Frame(parent, bg=color, width=width, height=height,
                          highlightthickness=3 if command else 2,
                          highlightbackground=CARD_BORDER)
         frame.pack_propagate(False)
-        tk.Label(frame, text=str(self.ranks[card]), bg=color, fg="#593d3a",
-                 font=(TITLE_FONT, 17 if compact else 22, "bold")).pack(anchor="nw", padx=7, pady=(4, 0))
-        tk.Label(frame, text=card_name(card), bg=color, fg="#352b2b",
-                 font=(TITLE_FONT, 10 if compact else 12, "bold"), wraplength=width - 10).pack(expand=True)
+        photo = self._portrait(card, PORTRAIT_COMPACT_SIZE if compact else PORTRAIT_SIZE)
+        if photo is None:
+            tk.Label(frame, text=str(self.ranks[card]), bg=color, fg="#593d3a",
+                     font=(TITLE_FONT, 17 if compact else 22, "bold")).pack(anchor="nw", padx=7, pady=(4, 0))
+            tk.Label(frame, text=card_name(card), bg=color, fg="#352b2b",
+                     font=(TITLE_FONT, 10 if compact else 12, "bold"), wraplength=width - 10).pack(expand=True)
+        else:
+            # Value and emblem share the top line, the picture comes under them.
+            top = tk.Frame(frame, bg=color)
+            top.pack(fill="x", padx=6, pady=(1, 0))
+            name = tk.Label(frame, text=card_name(card), bg=color, fg="#352b2b",
+                            font=(TITLE_FONT, 9 if compact else 11, "bold"), wraplength=width - 10)
+            tk.Label(top, text=str(self.ranks[card]), bg=color, fg="#593d3a",
+                     font=(TITLE_FONT, 14 if compact else 15, "bold")).pack(side="left")
+            tk.Label(top, text=CARD_EMBLEMS[card], bg=color, fg="#a44e5a",
+                     font=(EMBLEM_FONT, 12 if compact else 14)).pack(side="right")
+            tk.Label(frame, image=photo, bg=color, bd=0, highlightthickness=1,
+                     highlightbackground="#8a6f5a").pack()
+            name.pack(pady=(1, 0))
         if not compact:
             tk.Label(frame, text=CARD_INFO[card][1], bg=color, fg="#5b4a46",
                      font=(FONT, 7), wraplength=width - 8, justify="center").pack(padx=2)
-        tk.Label(frame, text=CARD_EMBLEMS[card], bg=color, fg="#a44e5a",
-                 font=(EMBLEM_FONT, 16 if compact else 18)).pack(pady=(0, 4))
+        if photo is None:
+            tk.Label(frame, text=CARD_EMBLEMS[card], bg=color, fg="#a44e5a",
+                     font=(EMBLEM_FONT, 16 if compact else 18)).pack(pady=(0, 4))
         if command:
             # Highlight on hover, like the buttons of the BlackJack table.
-            widgets = [frame] + frame.winfo_children()
+            widgets = [frame]
+            for widget in widgets:  # The frame and all its descendants (the top line is a frame)
+                widgets.extend(widget.winfo_children())
             for widget in widgets:
                 widget.configure(cursor="hand2")
                 widget.bind("<Button-1>", lambda _e: command())
                 widget.bind("<Enter>", lambda _e: frame.configure(highlightbackground=CARD_BORDER_HOVER))
                 widget.bind("<Leave>", lambda _e: frame.configure(highlightbackground=CARD_BORDER))
         return frame
+
+    def _portrait(self, card, size):
+        """The character's picture, cropped to `size` (None without a readable file)."""
+        key = (card, size)
+        if key not in self._portraits:
+            self._portraits[key] = self._load_portrait(card, size)
+        return self._portraits[key]
+
+    def _load_portrait(self, card, size):
+        path = portrait_file(card)
+        if path is None:
+            return None
+        try:
+            from PIL import Image, ImageOps, ImageTk
+        except ImportError:  # Without Pillow, Tk reads PNG and GIF files itself
+            Image = None
+        try:
+            if Image is not None:
+                with Image.open(path) as picture:
+                    # Crop the middle, a little above the center where faces usually are.
+                    fitted = ImageOps.fit(picture.convert("RGBA"), size, centering=(0.5, 0.3))
+                return ImageTk.PhotoImage(fitted, master=self.root)
+            return self._fit_photo(tk.PhotoImage(master=self.root, file=str(path)), size)
+        except (OSError, tk.TclError):
+            return None  # Unreadable file, or a JPEG / WebP without Pillow: the card stays without picture
+
+    def _fit_photo(self, source, size):
+        """Scale `source` by whole factors until it covers `size`, then crop it (Tk only)."""
+        box_w, box_h = size
+        w, h = source.width(), source.height()
+        if w < box_w or h < box_h:
+            zoom = max(-(-box_w // w), -(-box_h // h))
+            source, w, h = source.zoom(zoom), w * zoom, h * zoom
+        shrink = max(1, min(w // box_w, h // box_h))
+        if shrink > 1:
+            source = source.subsample(shrink)
+            w, h = source.width(), source.height()
+        x, y = (w - box_w) // 2, int((h - box_h) * 0.3)
+        picture = tk.PhotoImage(master=self.root, width=box_w, height=box_h)
+        # Tk's own "copy -from": the Python wrapper changed in Python 3.13
+        picture.tk.call(picture, "copy", source, "-from", x, y, x + box_w, y + box_h)
+        return picture
 
     def _choose(self, title, prompt, options, cancel=True):
         """Modal dialog: returns the value of the chosen option, or None if cancelled.
@@ -447,35 +549,106 @@ class LoveLetterGame:
         return choice["value"]
 
     def ask_guard_guess(self, own_cards, card=GUARD, target=AI):
-        """Value named by the human with the Guard or the Bishop (None if cancelled)."""
-        left = unseen_counts(self._seen_by(HUMAN, own_cards), self.card_counts)
-        options = []
-        for value in self._guessable():
-            cards = [c for c in self._by_rank(self.card_counts) if self.ranks[c] == value]
-            unseen = sum(max(left[c], 0) for c in cards)
-            names = " / ".join(card_name(c) for c in cards)
-            options.append((f"{value} · {names}  —  {unseen} unseen", value))
-        return self._choose(card_name(card), f"Which value do you think {self._name(target)} "
-                                             f"{self._verb(target, 'hold')}?", options)
+        """Value named by the human with the Guard or the Bishop (None if cancelled): the cards
+        of the deck but the Guard are laid over the table, and clicking one names its value."""
+        cards = [(c, self.ranks[c]) for c in self._by_rank(self.card_counts) if self.ranks[c] != 1]
+        return self._wait_choice("value", f"{card_name(card)} on {self._name(target)}: click the card "
+                                          f"you think {self._name(target)} {self._verb(target, 'hold')}.",
+                                 [], target=target, cards=cards)
 
     def ask_target(self, card, targets, kept=None, prompt=None, optional=False):
-        """Player chosen by the human for `card` among `targets` (None if cancelled).
+        """Player chosen by the human for `card` among `targets` (None if cancelled): no dialog,
+        the human clicks the AI's panel, or one of their own cards to choose themselves.
 
         With `optional`, a "Nobody else" button returns "none" (the Baroness's second player).
         """
-        options = []
-        for player in targets:
-            if player != HUMAN:
-                label = self._label(player) if len(self.players) > 2 else "The AI"
-            elif card == PRINCE:
-                label = f"Yourself (you discard your {self._text(kept)})"
-            else:
-                label = "Yourself"
-            options.append((label, player))
-        if optional:
-            options.append(("Nobody else", "none"))
-        return self._choose(f"Choose a player — {card_name(card)}", prompt or TARGET_PROMPTS[card], options,
-                            cancel=not optional)
+        text = f"{card_name(card)}: {prompt or TARGET_PROMPTS[card]} Click the AI's card"
+        if HUMAN in targets:
+            text += (f", or one of your cards to choose yourself (you discard your {self._text(kept)})"
+                     if card == PRINCE else ", or one of your cards to choose yourself")
+        options = [("Nobody else", "none")] if optional else []
+        return self._wait_choice("target", text + ".", options, targets=targets, cancel=not optional)
+
+    def _wait_choice(self, kind, prompt, options, targets=(), target=None, cancel=True, cards=()):
+        """Show the choice on the board (a prompt over the table, the AIs to click highlighted)
+        and wait for it without blocking the window, like a dialog would. Returns the value
+        chosen, or None when cancelled (Esc, right click, "Cancel", or a restart meanwhile)."""
+        var = tk.StringVar(master=self.root)
+        self.choice = {"kind": kind, "targets": list(targets), "target": target, "var": var,
+                       "result": None, "cancel": cancel}
+        self._show_prompt(prompt, options, cancel, cards)
+        status = self.status.cget("text")
+        self.status.config(text="Click the card of the player to choose." if kind == "target"
+                           else "Click a card on the table.")
+        self.refresh()
+        try:
+            self.root.wait_variable(var)
+            result = self.choice["result"] if self.choice else None
+            self.choice = None
+            self._hide_prompt()
+            self.status.config(text=status)
+            self.refresh()
+        except tk.TclError:  # The window was closed meanwhile
+            return None
+        return result
+
+    def _resolve_choice(self, value):
+        if self.choice is not None:
+            self.choice["result"] = value
+            self.choice["var"].set("done")
+
+    def _cancel_choice(self):
+        if self.choice is not None:
+            self._resolve_choice(None if self.choice["cancel"] else "none")
+
+    def _player_clicked(self, player):
+        """A click on an AI's panel, or on one of your cards while a player is to choose."""
+        if self.choice and self.choice["kind"] == "target" and player in self.choice["targets"]:
+            self._resolve_choice(player)
+
+    def _show_prompt(self, text, options, cancel, cards=()):
+        """The prompt of a choice, laid over the middle of the table (not a separate window).
+
+        `options` are (label, value) buttons; `cards` are (card, value) pairs drawn as small
+        clickable cards (`self.prompt_cards` keeps them, for the tests and the driver)."""
+        self._hide_prompt()
+        # A child of the window placed on the table, so that a tall prompt is not cut by the table.
+        frame = self.prompt = tk.Frame(self.root, bg=HEADER, padx=14, pady=10,
+                                       highlightthickness=2, highlightbackground=CARD_BORDER_HOVER)
+        tk.Label(frame, text=text, bg=HEADER, fg="#ffe6b8", font=(FONT, 10, "bold"),
+                 wraplength=640, justify="center").pack(pady=(0, 6), padx=18)  # Room for the cross
+        self.prompt_cards = []
+        per_row = 8 if len(cards) > 8 else max(len(cards), 1)  # Premium: 16 cards on two rows
+        row = None
+        for i, (card, value) in enumerate(cards):
+            if i % per_row == 0:
+                row = tk.Frame(frame, bg=HEADER)
+                row.pack()
+            widget = self._make_card(row, card, compact=True, command=lambda v=value: self._resolve_choice(v))
+            widget.pack(side="left", padx=3, pady=3)
+            self.prompt_cards.append((card, widget))
+        row = None
+        for i, (label, value) in enumerate(options):
+            if i % 5 == 0:
+                row = tk.Frame(frame, bg=HEADER)
+                row.pack()
+            ttk.Button(row, text=label, style="Choice.TButton",
+                       command=lambda v=value: self._resolve_choice(v)).pack(side="left", padx=3, pady=2)
+        self.prompt_close = None
+        if cancel:  # A cross in the top right corner (Esc and a right click cancel too)
+            close = self.prompt_close = tk.Label(frame, text="✕", bg=HEADER, fg="#c5dfd0", cursor="hand2",
+                                                 font=(EMBLEM_FONT, 12, "bold"), padx=4, pady=0)
+            close.place(relx=1.0, x=8, y=-6, anchor="ne")
+            close.bind("<Button-1>", lambda _e: self._cancel_choice())
+            close.bind("<Enter>", lambda _e: close.config(fg=CARD_BORDER_HOVER))
+            close.bind("<Leave>", lambda _e: close.config(fg="#c5dfd0"))
+        frame.place(in_=self.table, relx=0.5, rely=0.5, anchor="center")
+        tk.Misc.tkraise(frame)
+
+    def _hide_prompt(self):
+        if getattr(self, "prompt", None) is not None:
+            self.prompt.destroy()
+            self.prompt = None
 
     def ask_chancellor_keep(self, cards):
         """Index of the card the human keeps with the Chancellor (None if the window is closed).
@@ -583,15 +756,22 @@ class LoveLetterGame:
         else:
             reserve = "face down"
         self.reserve_label.config(text=f"Set aside: {reserve}")
-        for player, (panel, tokens, status, discards) in self.opponent_widgets.items():
+        for player, (panel, tokens, status, discards, card) in self.opponent_widgets.items():
             tokens.config(text=self._tokens(self.scores[player]))
             short = len(self.opponent_widgets) > 1
             status.config(text=("  " if short else "   ").join(self._status(player, short)))
-            hand = self.hands[player]
-            revealed = short and hand and (player in self.out or self.round_finished)
-            discards.config(text=(f"Hand: {self.ranks[hand[0]]} — " if revealed else "")
-                            + "Discards: " + self._discard_text(self.discards[player]))
-            if player in self.out:
+            # Narrow panels: the values go under the word, so that they wrap as a block
+            discards.config(text=("Discards:\n" if short else "Discards: ")
+                            + self._discard_text(self.discards[player]))
+            self._draw_mini_card(card, player)
+            choosable = bool(self.choice and self.choice["kind"] == "target" and player in self.choice["targets"])
+            for widget in [panel, card]:
+                widget.config(cursor="hand2" if choosable else "")
+            if choosable:
+                border = CARD_BORDER_HOVER
+            elif self.choice and self.choice["target"] == player:
+                border = CARD_BORDER_HOVER  # The AI whose value you are naming
+            elif player in self.out:
                 border = "#7a4a4a"
             elif self.current == player:
                 border = CARD_BORDER_HOVER
@@ -616,7 +796,7 @@ class LoveLetterGame:
         elif player in self.out:
             parts = ["OUT — " + (self._text(hand[0]) if hand else "no card")]  # No card after a Prince on the Princess
         else:
-            parts = ["Card in hand: " + (self._text(hand[0]) if self.round_finished else "hidden")]
+            parts = ["Card in hand: " + self._text(hand[0])] if self.round_finished and hand else []
         if self.protected[player]:
             parts.append("🛡" if short else "🛡 Protected")
         if self.jester and self.jester[1] == player:
@@ -624,6 +804,38 @@ class LoveLetterGame:
         if self.current == player:
             parts.append("▶" if short else "▶ Playing")
         return parts
+
+    def _draw_mini_card(self, canvas, player):
+        """An AI's card in its panel: its back during the round (with a green frame and a
+        shield while protected), its face once revealed (knocked out or end of the round)
+        or while you know it (Priest, Baroness...: blue frame), and a gold frame when you
+        can click it to choose this AI."""
+        width, height = MINI_SIZE
+        hand = self.hands[player]
+        if not hand:  # Knocked out by a Prince on the Princess: nothing left in hand
+            canvas.delete("all")
+            canvas.create_rectangle(1, 1, width - 1, height - 1, outline="#6d9b83", width=2, dash=(3, 2))
+            return
+        card = hand[0]
+        known = self.known[HUMAN].get(player) == card
+        if player in self.out or self.round_finished or known:
+            canvas.delete("all")
+            canvas.create_rectangle(0, 0, width, height, fill=CARD_BORDER, width=0)
+            canvas.create_rectangle(2, 2, width - 2, height - 2, fill=CARD_COLORS[card], width=0)
+            canvas.create_text(6, 4, anchor="nw", text=str(self.ranks[card]), fill="#593d3a",
+                               font=(TITLE_FONT, 11, "bold"))
+            canvas.create_text(width / 2, height * 0.64, text=CARD_EMBLEMS[card], fill="#a44e5a",
+                               font=(EMBLEM_FONT, 15))
+        else:
+            self._draw_card_back(canvas, width, height)
+        if known and not (player in self.out or self.round_finished):
+            canvas.create_rectangle(1, 1, width - 1, height - 1, outline=KNOWN_COLOR, width=3)
+        if self.protected[player]:
+            canvas.create_rectangle(1, 1, width - 1, height - 1, outline=PROTECTED_COLOR, width=3)
+            canvas.create_text(width - 3, height - 2, anchor="se", text="🛡", font=(EMBLEM_FONT, 10),
+                               fill=PROTECTED_COLOR)
+        if self.choice and self.choice["kind"] == "target" and player in self.choice["targets"]:
+            canvas.create_rectangle(2, 2, width - 2, height - 2, outline=CARD_BORDER_HOVER, width=4)
 
     def _draw_deck(self):
         width, height = COMPACT_SIZE
@@ -845,7 +1057,9 @@ class LoveLetterGame:
         return next(p for p in self._after(player) if p not in self.out)
 
     def restart(self):
+        self._resolve_choice(None)  # A choice in progress is cancelled: nothing is played
         self._cancel_ai_turn()
+        self._portraits.clear()  # Pictures added to PORTRAIT_DIR show from the next game
         self._set_edition(self._edition_key(), self.players_var.get())
         self._build_opponents()
         self.history.config(state="normal")
@@ -919,12 +1133,12 @@ class LoveLetterGame:
         out = " (you are out of this round)" if HUMAN in self.out else ""
         self.status.config(text=f"{self._cap(player)} is thinking…{out}")
         self.refresh()
-        panel = self.opponent_widgets[player][0] if player in self.opponent_widgets else None
+        card = self.opponent_widgets[player][4] if player in self.opponent_widgets else None
 
         def think():
             self._after_id = self.root.after(max(AI_DELAY_MS - DRAW_STEPS * DRAW_STEP_MS, 100), self.ai_turn)
 
-        self._animate_draw(panel, (46, 64), think)
+        self._animate_draw(card, MINI_SIZE, think)  # The drawn card lands on the AI's card
 
     def _end_turn(self, player):
         if self.round_finished:
@@ -935,6 +1149,9 @@ class LoveLetterGame:
             self._start_turn(self._next_active(player))
 
     def play_human(self, index):
+        if self.choice is not None:
+            self._player_clicked(HUMAN)  # Your cards stand for yourself while you choose a player
+            return
         if self.current != HUMAN or self.busy or self.human_drawn is None:
             return
         cards = [self.hands[HUMAN][0], self.human_drawn]
@@ -1090,8 +1307,8 @@ class LoveLetterGame:
         seen = self.hands[target][0]
         self.known[player][target] = seen
         if player == HUMAN:
+            # No message box: the AI's card shows face up in its panel while you know it.
             self.log_event(f"You look at {self._poss(target)} hand: {self._text(seen)}.")
-            messagebox.showinfo("Priest", f"{self._cap(target)} holds: {self._text(seen)}")
         else:
             self.log_event(f"{self._act(player, 'look')} at {self._poss(target)} hand.")
 
@@ -1107,9 +1324,7 @@ class LoveLetterGame:
             self.known[player][p] = self.hands[p][0]
         names = " and ".join(self._poss(p) + " hand" for p in looked)
         if player == HUMAN:
-            seen = "\n".join(f"{self._cap(p)}: {self._text(self.hands[p][0])}" for p in looked)
             self.log_event(f"You look at {names}: " + ", ".join(self._text(self.hands[p][0]) for p in looked) + ".")
-            messagebox.showinfo("Baroness", seen)
         else:
             self.log_event(f"{self._act(player, 'look')} at {names}.")
 
@@ -1211,8 +1426,6 @@ class LoveLetterGame:
         if player == HUMAN:
             seen = self.hands[looked][0]
             self.log_event(f"{text}; you look at {self._poss(looked)} hand: {self._text(seen)}.")
-            if looked != HUMAN and player not in (first, second):
-                messagebox.showinfo("Cardinal", f"{self._cap(looked)} now holds: {self._text(seen)}")
         else:
             mine = f": you receive the {self._text(self.hands[HUMAN][0])}" if HUMAN in (first, second) else ""
             self.log_event(text + mine + ".")

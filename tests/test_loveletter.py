@@ -5,8 +5,12 @@ are replaced so the rounds play synchronously.
 """
 
 import random
+import sys
+import tempfile
 import tkinter as tk
 import unittest
+from tkinter import ttk
+from pathlib import Path
 from collections import Counter
 from unittest import mock
 
@@ -31,6 +35,7 @@ class GameTestCase(unittest.TestCase):
             mock.patch.object(ll.messagebox, "askyesno", return_value=True),
             mock.patch.object(ll, "winsound", None),
             mock.patch.object(ll, "DRAW_STEPS", 0),  # No draw animation (see DrawAnimationTests)
+            mock.patch.object(ll, "PORTRAIT_DIR", Path(tempfile.gettempdir()) / "no-loveletter-portraits"),
             # The AI plays as soon as its turn is scheduled.
             mock.patch.object(self.root, "after", side_effect=lambda _ms, fn: fn() or "id"),
             mock.patch.object(self.root, "after_cancel"),
@@ -294,6 +299,175 @@ class Edition2019Tests(GameTestCase):
         self.assertFalse(self.game._match_over())
         self.game.scores = {HUMAN: 6, AI: 0}
         self.assertTrue(self.game._match_over())
+
+
+class PortraitTests(GameTestCase):
+    """Pictures of the characters, read from PORTRAIT_DIR when the player supplies them."""
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+        patch = mock.patch.object(ll, "PORTRAIT_DIR", self.dir)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.game._set_edition("premium", 5)
+
+    def write_png(self, name, width=300, height=200):
+        image = tk.PhotoImage(master=self.root, width=width, height=height)
+        image.put("#3366aa", to=(0, 0, width, height))
+        image.write(str(self.dir / name), format="png")
+
+    def images(self, frame):
+        widgets, found = [frame], []
+        for widget in widgets:
+            widgets.extend(widget.winfo_children())
+            if isinstance(widget, tk.Label) and widget.cget("image"):
+                found.append(widget)
+        return found
+
+    def test_card_shows_the_picture_cropped_and_keeps_its_emblem(self):
+        self.write_png("dowager_queen.png")
+        with mock.patch.dict(sys.modules, {"PIL": None}):  # Tk alone reads the PNG
+            frame = self.game._make_card(self.root, ll.DOWAGER, command=lambda: None)
+        [picture] = self.images(frame)
+        photo = self.game._portraits[(ll.DOWAGER, ll.PORTRAIT_SIZE)]
+        self.assertEqual((photo.width(), photo.height()), ll.PORTRAIT_SIZE)
+        self.assertEqual(frame.winfo_children()[1].cget("text"), "Dowager Queen")  # The driver clicks it
+        texts = [w.cget("text") for w in frame.winfo_children()[0].winfo_children()]
+        self.assertEqual(texts, ["7", ll.CARD_EMBLEMS[ll.DOWAGER]])
+        self.assertEqual(picture.bind("<Button-1>") != "", True)  # The picture is clickable too
+
+    def test_small_picture_is_enlarged_to_fill_the_compact_card(self):
+        self.write_png("guard.png", width=30, height=20)
+        with mock.patch.dict(sys.modules, {"PIL": None}):
+            photo = self.game._portrait(ll.GUARD, ll.PORTRAIT_COMPACT_SIZE)
+        self.assertEqual((photo.width(), photo.height()), ll.PORTRAIT_COMPACT_SIZE)
+
+    def test_cards_without_a_readable_picture_keep_the_plain_layout(self):
+        (self.dir / "priest.jpg").write_bytes(b"not an image")
+        with mock.patch.dict(sys.modules, {"PIL": None}):
+            frame = self.game._make_card(self.root, ll.PRIEST)
+            self.assertEqual(self.images(frame), [])
+            self.assertEqual(self.images(self.game._make_card(self.root, ll.BARON)), [])
+
+
+class OpponentCardTests(GameTestCase):
+    """The AI's card is always drawn in its panel: face down, then face up once revealed."""
+
+    def card_texts(self):
+        canvas = self.game.opponent_widgets[AI][4]
+        return [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"], canvas
+
+    def test_face_down_during_the_round_with_the_protection(self):
+        self.setup_round(human=4, drawn=1, ai=ll.PRINCESS, deck=[2, 3])
+        self.game.protected[AI] = True
+        self.game.refresh()
+        texts, canvas = self.card_texts()
+        self.assertIn("♥", texts)  # The back of the card
+        self.assertNotIn("8", texts)  # Its value stays hidden
+        self.assertIn("🛡", texts)
+        outlines = [canvas.itemcget(i, "outline") for i in canvas.find_all() if canvas.type(i) == "rectangle"]
+        self.assertIn(ll.PROTECTED_COLOR, outlines)
+
+    def test_face_up_at_the_end_of_the_round(self):
+        self.setup_round(human=6, drawn=3, ai=2, deck=[1, 1])
+        self.game.play_human(1)  # Baron: your King beats the Priest
+        texts, _canvas = self.card_texts()
+        self.assertIn("2", texts)
+        self.assertIn(ll.CARD_EMBLEMS[2], texts)
+
+
+class BoardChoiceTests(GameTestCase):
+    """Targets are chosen by clicking the AI's card, values on a prompt over the table: no dialog."""
+
+    def answer(self, *actions):
+        """Run `actions` in turn, one each time the game waits for a choice."""
+        steps = iter(actions)
+        return mock.patch.object(self.root, "wait_variable", side_effect=lambda _var: next(steps)())
+
+    def toplevels(self):
+        return [w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel)]
+
+    def test_click_the_ai_then_name_a_value(self):
+        g = self.game
+        g._set_edition("2019", 4)
+        g._build_opponents()
+        g._reset_round_state()
+        ai2 = ll.AI_PLAYERS[1]
+        g.round_finished, g.round_number = False, 1
+        g.deck, g.reserve = [2, 2, 3, 3], 2
+        g.hands = {HUMAN: [4], AI: [3], ai2: [ll.KING], ll.AI_PLAYERS[2]: [2]}
+        g.human_drawn, g.current, g.busy = ll.GUARD, HUMAN, False
+        prompts = []
+
+        def pick_target():
+            self.assertEqual(g.choice["targets"], [AI, ai2, ll.AI_PLAYERS[2]])
+            self.assertEqual(g.opponent_widgets[ai2][0].cget("highlightbackground"), ll.CARD_BORDER_HOVER)
+            g._player_clicked(HUMAN)  # Not a target of the Guard: ignored
+            self.assertIsNone(g.choice["result"])
+            g._player_clicked(ai2)
+
+        def pick_value():
+            prompts.append(g.prompt)
+            shown = [card for card, _widget in g.prompt_cards]
+            self.assertEqual(shown, [ll.SPY, ll.PRIEST, ll.BARON, ll.HANDMAID, ll.PRINCE, ll.CHANCELLOR,
+                                     ll.KING, ll.COUNTESS, ll.PRINCESS])  # Every card of the deck but the Guard
+            king = dict(g.prompt_cards)[ll.KING]
+            self.assertEqual(king.cget("cursor"), "hand2")  # Clickable (the hidden test window gets no clicks)
+            g._resolve_choice(g.ranks[ll.KING])  # What the click on the King does
+
+        with self.answer(pick_target, pick_value), mock.patch.object(g, "_start_ai_turn"):
+            g.play_human(1)
+        self.assertEqual(g.out, {ai2})
+        self.assertEqual(self.toplevels(), [])
+        self.assertIsNone(g.choice)
+        self.assertIsNone(g.prompt)  # The prompt over the table is gone
+
+    def test_your_own_card_chooses_yourself_for_the_prince(self):
+        self.setup_round(human=3, drawn=5, ai=2, deck=[1, 1, 4])
+        with self.answer(lambda: self.game.play_human(0)), mock.patch.object(self.game, "_start_ai_turn"):
+            self.game.play_human(1)
+        self.assertEqual(self.game.discards[HUMAN], [5, 3])
+        self.assertEqual(self.game.hands[HUMAN], [4])
+
+    def test_the_cross_cancels_and_there_is_no_cancel_button(self):
+        self.setup_round(human=4, drawn=ll.GUARD, ai=2, deck=[1, 1, 4])
+
+        def close():
+            widgets = [self.game.prompt]
+            for widget in widgets:
+                widgets.extend(widget.winfo_children())
+            self.assertFalse([w for w in widgets if isinstance(w, ttk.Button)])
+            self.assertEqual(self.game.prompt_close.cget("text"), "✕")
+            self.game._cancel_choice()  # What a click on the cross does
+
+        with self.answer(close):
+            self.game.play_human(1)
+        self.assertEqual(self.game.discards[HUMAN], [])
+        self.assertIsNone(self.game.choice)
+
+    def test_escape_cancels_and_nothing_is_played(self):
+        self.setup_round(human=3, drawn=5, ai=2, deck=[1, 1, 4])
+        with self.answer(self.game._cancel_choice):
+            self.game.play_human(1)
+        self.assertEqual(self.game.discards[HUMAN], [])
+        self.assertEqual(self.game.human_drawn, 5)
+        self.assertIsNone(self.game.choice)
+
+    def test_priest_turns_the_ai_card_face_up_without_a_message_box(self):
+        self.setup_round(human=4, drawn=2, ai=ll.KING, deck=[1, 1, 3])
+        with mock.patch.object(self.game, "_start_ai_turn"):
+            self.game.play_human(1)
+        ll.messagebox.showinfo.assert_not_called()
+        self.game.refresh()  # Done by the AI's turn, patched out here
+        canvas = self.game.opponent_widgets[AI][4]
+        items = canvas.find_all()
+        texts = [canvas.itemcget(i, "text") for i in items if canvas.type(i) == "text"]
+        outlines = [canvas.itemcget(i, "outline") for i in items if canvas.type(i) == "rectangle"]
+        self.assertIn("6", texts)
+        self.assertIn(ll.KNOWN_COLOR, outlines)
 
 
 class DrawAnimationTests(GameTestCase):
