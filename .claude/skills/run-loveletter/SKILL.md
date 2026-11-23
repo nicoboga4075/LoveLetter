@@ -83,7 +83,7 @@ A 1180x800 window opens. Close it to quit.
 python -m unittest
 ```
 
-57 tests, about 30 s; they open a hidden Tk window.
+60 tests, 30 to 60 s depending on the machine load; they open a hidden Tk window.
 
 ## Gotchas
 
@@ -114,6 +114,11 @@ python -m unittest
   window is 800 high so it fits, and its footer is packed first so the
   buttons never get cut. Check the bottom buttons in the screenshots after a
   layout change.
+- **Draw animation.** At the start of each turn a card back flies from the
+  deck (about 0.3 s, `DRAW_STEPS` x `DRAW_STEP_MS`); `game.busy` stays true
+  until it lands, so `step()` waits for it and the `turnN.png` screenshots
+  show the card already in hand. To see it mid-flight, capture the window
+  every 40 ms right after a `restart()`.
 - **With several AIs, a round can end without you.** Once you are knocked
   out, the AIs play on (0.9 s each) and the driver just waits; with eight
   players a round takes about 20 s.

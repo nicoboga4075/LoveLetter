@@ -88,7 +88,9 @@ EDITIONS = {
                           COUNT: 5, CONSTABLE: 6, DOWAGER: 7, BISHOP: 9},
                 "targets": {5: 3, 6: 3, 7: 3, 8: 3}, "shared_draw": True},
 }
-AI_DELAY_MS = 900  # Pause before an AI plays, so the player can follow
+AI_DELAY_MS = 900  # Pause before an AI plays, so the player can follow (the draw animation included)
+DRAW_STEPS, DRAW_STEP_MS = 14, 22  # Draw animation: a card back flies from the deck in about 0.3 s
+CARD_SIZE, COMPACT_SIZE = (140, 168), (92, 128)  # Outer size of the cards (border included), see _make_card
 SIDE_WIDTH = 270  # Width of the side panel (cards left and history)
 
 HUMAN, AI = "human", "ai"
@@ -176,6 +178,8 @@ class LoveLetterGame:
         self.players = [HUMAN, AI]
         self._set_edition("classic", 2)
         self._after_id = None
+        self._flyer = None  # Card back of the draw animation
+        self.draw_slot = None  # Empty slot in your hand where the drawn card lands
 
         # Round state, set by new_round().
         self._reset_round_state()
@@ -286,9 +290,10 @@ class LoveLetterGame:
         self.faceup_frame.pack(side="left", expand=True, fill="both")
         middle = tk.Frame(table_cards, bg=FELT_DARK)
         middle.pack(side="left", padx=22)
-        self.deck_canvas = tk.Canvas(middle, width=112, height=150, bg=FELT_DARK,
+        # The deck is drawn at the size of the cards on the board.
+        self.deck_canvas = tk.Canvas(middle, width=COMPACT_SIZE[0], height=COMPACT_SIZE[1], bg=FELT_DARK,
                                      highlightthickness=0)
-        self.deck_canvas.pack()
+        self.deck_canvas.pack(pady=(18, 0))
         self.deck_label = tk.Label(middle, text="", bg=FELT_DARK, fg="#f5e8cb",
                                    font=(FONT, 10, "bold"))
         self.deck_label.pack(pady=2)
@@ -382,8 +387,7 @@ class LoveLetterGame:
         return img
 
     def _make_card(self, parent, card, compact=False, command=None):
-        width = 92 if compact else 140
-        height = 128 if compact else 168
+        width, height = COMPACT_SIZE if compact else CARD_SIZE
         color = CARD_COLORS[card]
         frame = tk.Frame(parent, bg=color, width=width, height=height,
                          highlightthickness=3 if command else 2,
@@ -622,14 +626,26 @@ class LoveLetterGame:
         return parts
 
     def _draw_deck(self):
-        self.deck_canvas.delete("all")
+        width, height = COMPACT_SIZE
         if self.deck:
-            self.deck_canvas.create_rectangle(18, 8, 96, 138, fill="#d8c49d", outline="#f3e4c5", width=3)
-            self.deck_canvas.create_rectangle(24, 14, 90, 132, fill="#6b304b", outline="#f3e4c5", width=2)
-            self.deck_canvas.create_text(57, 72, text="♥", fill="#f5d9ad", font=(TITLE_FONT, 38, "bold"))
+            self._draw_card_back(self.deck_canvas, width, height)
         else:
-            self.deck_canvas.create_rectangle(18, 8, 96, 138, fill="#174b40", outline="#6d9b83", width=2)
-            self.deck_canvas.create_text(57, 72, text="EMPTY", fill="#c5dfd0", font=(FONT, 12, "bold"))
+            self.deck_canvas.delete("all")
+            self.deck_canvas.create_rectangle(1, 1, width - 1, height - 1, fill="#174b40", outline="#6d9b83",
+                                              width=2, dash=(4, 3))
+            self.deck_canvas.create_text(width / 2, height / 2, text="EMPTY", fill="#c5dfd0",
+                                         font=(FONT, 11, "bold"))
+
+    @staticmethod
+    def _draw_card_back(canvas, width, height):
+        """The back of a card, filling a `width` x `height` canvas (the deck and the flying card)."""
+        canvas.delete("all")
+        canvas.create_rectangle(0, 0, width, height, fill=CARD_BORDER, width=0)
+        canvas.create_rectangle(2, 2, width - 2, height - 2, fill="#6b304b", width=0)
+        inset = max(width * 0.07, 3)
+        canvas.create_rectangle(inset, inset, width - inset, height - inset, outline="#f3e4c5", width=2)
+        canvas.create_text(width / 2, height / 2, text="♥", fill="#f5d9ad",
+                           font=(TITLE_FONT, max(int(width * 0.3), 8), "bold"))
 
     @staticmethod
     def _clear(frame):
@@ -669,7 +685,18 @@ class LoveLetterGame:
 
     def _draw_hand(self):
         self._clear(self.card_buttons)
-        if self.current == HUMAN and not self.busy and self.human_drawn is not None:
+        self.draw_slot = None
+        if self.current == HUMAN and self.human_drawn is not None and self.busy:
+            # The drawn card is flying from the deck: an empty slot waits for it.
+            self._hand_card(self.hands[HUMAN][0], "YOUR CARD  [1]").pack(side="left", expand=True)
+            holder = tk.Frame(self.card_buttons, bg=HUMAN_PANEL)
+            tk.Label(holder, text="DRAWN CARD  [2]", bg=HUMAN_PANEL, fg="#e9dce9",
+                     font=(FONT, 8, "bold")).pack(pady=(0, 4))
+            self.draw_slot = tk.Frame(holder, bg=HUMAN_PANEL, width=CARD_SIZE[0], height=CARD_SIZE[1],
+                                      highlightthickness=2, highlightbackground="#7d5a78")
+            self.draw_slot.pack()
+            holder.pack(side="left", expand=True)
+        elif self.current == HUMAN and not self.busy and self.human_drawn is not None:
             cards = [self.hands[HUMAN][0], self.human_drawn]
             for i, (card, caption) in enumerate(zip(cards, ("YOUR CARD  [1]", "DRAWN CARD  [2]"))):
                 self._hand_card(card, caption, command=lambda idx=i: self.play_human(idx)).pack(
@@ -766,9 +793,44 @@ class LoveLetterGame:
         return max(self.scores.values()) >= self.target_score
 
     def _cancel_ai_turn(self):
+        """Cancel the pending step of the turn (draw animation or AI move)."""
         if self._after_id is not None:
             self.root.after_cancel(self._after_id)
             self._after_id = None
+        if self._flyer is not None:
+            self._flyer.destroy()
+            self._flyer = None
+
+    def _animate_draw(self, target, size, done):
+        """Fly a card back from the deck to the middle of `target`, growing or shrinking
+        to `size`, then call `done` (at once when DRAW_STEPS is 0)."""
+        if not DRAW_STEPS or target is None:
+            done()
+            return
+        self.root.update_idletasks()  # Lay the board out, so the positions are right
+        rx, ry = self.root.winfo_rootx(), self.root.winfo_rooty()
+        deck = self.deck_canvas
+        start = (deck.winfo_rootx() - rx, deck.winfo_rooty() - ry) + COMPACT_SIZE
+        end = (target.winfo_rootx() - rx + (target.winfo_width() - size[0]) / 2,
+               target.winfo_rooty() - ry + (target.winfo_height() - size[1]) / 2) + tuple(size)
+        self._flyer = flyer = tk.Canvas(self.root, highlightthickness=0, bg=FELT_DARK,
+                                        width=COMPACT_SIZE[0], height=COMPACT_SIZE[1])
+
+        def step(i):
+            t = 1 - (1 - i / DRAW_STEPS) ** 3  # Ease out: fast from the deck, slow on arrival
+            x, y, width, height = (a + (b - a) * t for a, b in zip(start, end))
+            self._draw_card_back(flyer, width, height)
+            flyer.place(x=x, y=y, width=width, height=height)
+            tk.Misc.tkraise(flyer)  # Canvas.lift raises canvas items, not the widget
+            if i < DRAW_STEPS:
+                self._after_id = self.root.after(DRAW_STEP_MS, lambda: step(i + 1))
+            else:
+                self._after_id = None
+                self._flyer = None
+                flyer.destroy()
+                done()
+
+        step(0)
 
     def _active(self):
         """Players still in the round, in seat order."""
@@ -841,6 +903,12 @@ class LoveLetterGame:
         self.protected[HUMAN] = False  # Protection ends at the start of your own turn
         self.human_drawn = self.deck.pop()
         self.current = HUMAN
+        self.busy = True  # Until the drawn card has landed in your hand
+        self.status.config(text="You draw a card…")
+        self.refresh()
+        self._animate_draw(self.draw_slot, CARD_SIZE, self._human_card_drawn)
+
+    def _human_card_drawn(self):
         self.busy = False
         self.status.config(text="Your turn: click the card you want to play.")
         self.refresh()
@@ -851,7 +919,12 @@ class LoveLetterGame:
         out = " (you are out of this round)" if HUMAN in self.out else ""
         self.status.config(text=f"{self._cap(player)} is thinking…{out}")
         self.refresh()
-        self._after_id = self.root.after(AI_DELAY_MS, self.ai_turn)
+        panel = self.opponent_widgets[player][0] if player in self.opponent_widgets else None
+
+        def think():
+            self._after_id = self.root.after(max(AI_DELAY_MS - DRAW_STEPS * DRAW_STEP_MS, 100), self.ai_turn)
+
+        self._animate_draw(panel, (46, 64), think)
 
     def _end_turn(self, player):
         if self.round_finished:

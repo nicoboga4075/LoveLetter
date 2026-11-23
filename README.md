@@ -24,7 +24,7 @@ python LoveLetter.py
 | Start the game over | "Restart" | — |
 | Change the edition or the number of players | "Edition" and "Players" lists, then "Restart" | — |
 
-Your tokens of affection are shown as hearts at the top right, and each AI's in its panel. The AI panels also show their discards, the protection (🛡), the Jester token (♣), the player whose turn it is (▶) and the players knocked out of the round. The side panel counts the copies of each card you have not seen yet (the AIs' cards are among them), and keeps the history of every move of the game.
+Each card drawn flies from the deck to the hand of its player. Your tokens of affection are shown as hearts at the top right, and each AI's in its panel. The AI panels also show their discards, the protection (🛡), the Jester token (♣), the player whose turn it is (▶) and the players knocked out of the round. The side panel counts the copies of each card you have not seen yet (the AIs' cards are among them), and keeps the history of every move of the game.
 
 ## Modes
 

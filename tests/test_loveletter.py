@@ -30,6 +30,7 @@ class GameTestCase(unittest.TestCase):
             mock.patch.object(ll.messagebox, "showwarning"),
             mock.patch.object(ll.messagebox, "askyesno", return_value=True),
             mock.patch.object(ll, "winsound", None),
+            mock.patch.object(ll, "DRAW_STEPS", 0),  # No draw animation (see DrawAnimationTests)
             # The AI plays as soon as its turn is scheduled.
             mock.patch.object(self.root, "after", side_effect=lambda _ms, fn: fn() or "id"),
             mock.patch.object(self.root, "after_cancel"),
@@ -293,6 +294,50 @@ class Edition2019Tests(GameTestCase):
         self.assertFalse(self.game._match_over())
         self.game.scores = {HUMAN: 6, AI: 0}
         self.assertTrue(self.game._match_over())
+
+
+class DrawAnimationTests(GameTestCase):
+    def test_drawn_card_lands_in_your_hand_before_you_can_play(self):
+        g = self.game
+        self.setup_round(human=4, drawn=None, ai=2, deck=[1, 3])
+        g.round_finished = False
+        steps = []
+        with mock.patch.object(ll, "DRAW_STEPS", 3),                 mock.patch.object(g, "_human_card_drawn", wraps=g._human_card_drawn) as landed:
+            g.root.after.side_effect = lambda _ms, fn: steps.append(fn) or "id"  # Run the steps by hand
+            g._start_human_turn()
+            self.assertTrue(g.busy)  # The card is flying: no card can be played yet
+            self.assertIsNotNone(g.draw_slot)
+            g.play_human(1)
+            self.assertEqual(g.discards[HUMAN], [])
+            while steps:
+                steps.pop(0)()
+            landed.assert_called_once()
+        self.assertFalse(g.busy)
+        self.assertIsNone(g._flyer)
+        self.assertEqual(g.human_drawn, 3)
+
+    def test_ai_draw_flies_to_its_panel_then_the_ai_plays(self):
+        g = self.game
+        self.setup_round(human=4, drawn=None, ai=2, deck=[1, 3, 1])
+        steps = []
+        with mock.patch.object(ll, "DRAW_STEPS", 3), mock.patch.object(g, "ai_turn") as ai_turn:
+            g.root.after.side_effect = lambda _ms, fn: steps.append(fn) or "id"
+            g._start_ai_turn(AI)
+            self.assertIsNotNone(g._flyer)
+            while steps:
+                steps.pop(0)()
+        ai_turn.assert_called_once()
+        self.assertIsNone(g._flyer)
+
+    def test_restart_cancels_the_animation(self):
+        g = self.game
+        self.setup_round(human=4, drawn=None, ai=2, deck=[1, 3])
+        with mock.patch.object(ll, "DRAW_STEPS", 3):
+            g.root.after.side_effect = lambda _ms, fn: "id"  # The steps never run
+            g._start_human_turn()
+            self.assertIsNotNone(g._flyer)
+            g._cancel_ai_turn()
+        self.assertIsNone(g._flyer)
 
 
 class MultiplayerTests(GameTestCase):
