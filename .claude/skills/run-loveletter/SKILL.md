@@ -53,7 +53,7 @@ PYTHONIOENCODING=utf-8 .venv/Scripts/python .claude/skills/run-loveletter/driver
   dialog answer, every message box text (`[showinfo] Round lost: ...`), the
   score after each round, then the board's event log of the last round.
 - Screenshots are numbered in order: `01_start.png`, `02_turn1.png` (the card
-  about to be clicked is hovered, gold border), `03_choice_value.png` (the Guard prompt over the table), `choice_target.png` (the AIs to click, in gold),
+  about to be clicked is hovered, lapis border), `03_choice_value.png` (the Guard prompt over the table), `choice_target.png` (the AIs to click, framed in lapis),
   `05_box_Priest.png`, `07_round_end.png`... **Look at them**: the cards, the
   protection badges and the layout are only visible there.
 - A round takes a few seconds (the AI waits `AI_DELAY_MS` = 0.9 s per turn).
@@ -87,7 +87,7 @@ A 1180x800 window opens. Close it to quit.
 python -m unittest
 ```
 
-69 tests, 20 to 60 s depending on the machine load; they open a hidden Tk window.
+72 tests, 20 to 60 s depending on the machine load; they open a hidden Tk window.
 
 ## Gotchas
 

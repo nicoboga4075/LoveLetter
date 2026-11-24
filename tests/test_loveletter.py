@@ -29,6 +29,8 @@ class GameTestCase(unittest.TestCase):
         cls.root.destroy()
 
     def setUp(self):
+        for widget in self.root.winfo_children():  # The previous test's game: one game in the window at a time
+            widget.destroy()
         patches = [
             mock.patch.object(ll.messagebox, "showinfo"),
             mock.patch.object(ll.messagebox, "showwarning"),
@@ -332,18 +334,20 @@ class PortraitTests(GameTestCase):
         with mock.patch.dict(sys.modules, {"PIL": None}):  # Tk alone reads the PNG
             frame = self.game._make_card(self.root, ll.DOWAGER, command=lambda: None)
         [picture] = self.images(frame)
-        photo = self.game._portraits[(ll.DOWAGER, ll.PORTRAIT_SIZE)]
-        self.assertEqual((photo.width(), photo.height()), ll.PORTRAIT_SIZE)
+        size = self.game._portrait_size()
+        photo = self.game._portraits[(ll.DOWAGER, size)]
+        self.assertEqual((photo.width(), photo.height()), size)
         self.assertEqual(frame.winfo_children()[1].cget("text"), "Dowager Queen")  # The driver clicks it
         texts = [w.cget("text") for w in frame.winfo_children()[0].winfo_children()]
         self.assertEqual(texts, ["7", ll.CARD_EMBLEMS[ll.DOWAGER]])
         self.assertEqual(picture.bind("<Button-1>") != "", True)  # The picture is clickable too
 
-    def test_small_picture_is_enlarged_to_fill_the_compact_card(self):
+    def test_small_picture_is_enlarged_to_fill_the_card(self):
         self.write_png("guard.png", width=30, height=20)
+        size = self.game._portrait_size()
         with mock.patch.dict(sys.modules, {"PIL": None}):
-            photo = self.game._portrait(ll.GUARD, ll.PORTRAIT_COMPACT_SIZE)
-        self.assertEqual((photo.width(), photo.height()), ll.PORTRAIT_COMPACT_SIZE)
+            photo = self.game._portrait(ll.GUARD, size)
+        self.assertEqual((photo.width(), photo.height()), size)
 
     def test_cards_without_a_readable_picture_keep_the_plain_layout(self):
         (self.dir / "priest.jpg").write_bytes(b"not an image")
@@ -356,9 +360,58 @@ class PortraitTests(GameTestCase):
 class OpponentCardTests(GameTestCase):
     """The AI's card is always drawn in its panel: face down, then face up once revealed."""
 
+    def ai_card(self, player=AI):
+        """The widget drawn in the AI's card holder: a Canvas for its back, a card Frame for its face."""
+        [widget] = self.game.opponent_widgets[player][4].winfo_children()
+        return widget
+
     def card_texts(self):
-        canvas = self.game.opponent_widgets[AI][4]
+        canvas = self.ai_card()
+        self.assertIsInstance(canvas, tk.Canvas)
         return [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"], canvas
+
+    def face_texts(self):
+        face = self.ai_card()
+        self.assertIsInstance(face, tk.Frame)
+        widgets, texts = [face], []
+        for widget in widgets:
+            widgets.extend(widget.winfo_children())
+            if isinstance(widget, tk.Label):
+                texts.append(widget.cget("text"))
+        return texts, face
+
+    def test_every_card_has_the_same_size(self):
+        g = self.game
+        self.setup_round(human=4, drawn=1, ai=2, deck=[2, 3], face_up=(1, 5, 6))
+        g.discards[HUMAN] = [3]
+        g.refresh()
+        self.root.update_idletasks()
+        sizes = {(w.winfo_reqwidth(), w.winfo_reqheight()) for w in
+                 [g.deck_canvas, self.ai_card()]
+                 + [holder.winfo_children()[1] for holder in g.card_buttons.winfo_children()]
+                 + [c for row in g.faceup_frame.winfo_children()[1:] for c in row.winfo_children()]}
+        self.assertEqual(sizes, {ll.LARGE_CARDS})
+        g._set_edition("2019", 5)
+        self.assertEqual(g.card_size, ll.SMALL_CARDS)  # Two rows of AI panels: smaller cards
+
+    def test_the_ai_card_the_deck_and_your_cards_share_one_vertical_axis(self):
+        g = self.game
+        self.setup_round(human=4, drawn=1, ai=2, deck=[2, 3])
+        g.refresh()
+        # A withdrawn window is not laid out: show it out of the screen for the measure.
+        self.root.geometry("1180x800+-4000+-4000")
+        self.root.deiconify()
+        self.addCleanup(self.root.withdraw)
+        self.root.update()
+
+        def center(widget):
+            return widget.winfo_rootx() + widget.winfo_width() / 2
+
+        hand = g.card_buttons.winfo_children()
+        middle_of_hand = (hand[0].winfo_rootx() + hand[-1].winfo_rootx() + hand[-1].winfo_width()) / 2
+        axis = center(g.deck_canvas)
+        self.assertAlmostEqual(center(self.ai_card()), axis, delta=2)
+        self.assertAlmostEqual(middle_of_hand, axis, delta=2)
 
     def test_face_down_during_the_round_with_the_protection(self):
         self.setup_round(human=4, drawn=1, ai=ll.PRINCESS, deck=[2, 3])
@@ -367,15 +420,14 @@ class OpponentCardTests(GameTestCase):
         texts, canvas = self.card_texts()
         self.assertIn("♥", texts)  # The back of the card
         self.assertNotIn("8", texts)  # Its value stays hidden
-        self.assertIn("🛡", texts)
         outlines = [canvas.itemcget(i, "outline") for i in canvas.find_all() if canvas.type(i) == "rectangle"]
         self.assertIn(ll.PROTECTED_COLOR, outlines)
 
     def test_face_up_at_the_end_of_the_round(self):
         self.setup_round(human=6, drawn=3, ai=2, deck=[1, 1])
         self.game.play_human(1)  # Baron: your King beats the Priest
-        texts, _canvas = self.card_texts()
-        self.assertIn("2", texts)
+        texts, _face = self.face_texts()
+        self.assertIn("Priest", texts)
         self.assertIn(ll.CARD_EMBLEMS[2], texts)
 
 
@@ -462,12 +514,10 @@ class BoardChoiceTests(GameTestCase):
             self.game.play_human(1)
         ll.messagebox.showinfo.assert_not_called()
         self.game.refresh()  # Done by the AI's turn, patched out here
-        canvas = self.game.opponent_widgets[AI][4]
-        items = canvas.find_all()
-        texts = [canvas.itemcget(i, "text") for i in items if canvas.type(i) == "text"]
-        outlines = [canvas.itemcget(i, "outline") for i in items if canvas.type(i) == "rectangle"]
-        self.assertIn("6", texts)
-        self.assertIn(ll.KNOWN_COLOR, outlines)
+        [face] = self.game.opponent_widgets[AI][4].winfo_children()
+        self.assertIsInstance(face, tk.Frame)  # Face up, not the back's canvas
+        self.assertEqual(face.winfo_children()[1].cget("text"), "King")
+        self.assertEqual(face.cget("highlightbackground"), ll.KNOWN_COLOR)
 
 
 class DrawAnimationTests(GameTestCase):

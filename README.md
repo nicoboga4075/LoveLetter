@@ -7,7 +7,7 @@ A desktop adaptation of the Love Letter card game in Python/Tkinter: you against
 ## Requirements
 
 - Python 3 with Tkinter (included in the standard Windows and macOS installers; on Debian/Ubuntu: `sudo apt install python3-tk`).
-- No third-party package. The interface uses the [Poppins](https://fonts.google.com/specimen/Poppins) font when it is installed, and Segoe UI otherwise. On Windows, the game plays system sounds (they can be turned off with the "Sounds" box).
+- No third-party package. The interface uses Palatino Linotype (installed with Windows) for titles, names and messages, and the [Poppins](https://fonts.google.com/specimen/Poppins) font for the small text when it is installed (Georgia and Segoe UI otherwise). On Windows, the game plays system sounds (they can be turned off with the "Sounds" box).
 
 ## Play
 
@@ -26,9 +26,11 @@ python LoveLetter.py
 | Start the game over | "Restart" | — |
 | Change the edition or the number of players | "Edition" and "Players" lists, then "Restart" | — |
 
-Each card shows its character, a detail of a public-domain Renaissance or Baroque painting (Holbein, Titian, Velázquez, Vermeer, Raphael...; sources in [portraits/CREDITS.md](portraits/CREDITS.md)), with its emblem in the corner. You can replace any picture with your own in the `portraits/` folder, as explained in [portraits/README.md](portraits/README.md).
+Every card has the same size, whether it is in the deck, on the table, in your hand or in an AI's panel (smaller from five players, when the AI panels take two rows), and the AI's card, the deck and your cards are centered on the same vertical axis. Each card shows its value, its name and its character, a detail of a public-domain Renaissance or Baroque painting (Holbein, Titian, Velázquez, Vermeer, Raphael...; sources in [portraits/CREDITS.md](portraits/CREDITS.md)), with its emblem in the corner; point at a card to read its effect above your hand. You can replace any picture with your own in the `portraits/` folder, as explained in [portraits/README.md](portraits/README.md).
 
-Each card drawn flies from the deck to the hand of its player. Your tokens of affection are shown as hearts at the top right, and each AI's in its panel. Each AI panel shows the AI's card, in the middle: face down during the round (with a green frame and a shield while it is protected), face up with a blue frame while you know it (Priest, Baroness, King, Cardinal, tied Baron), and face up once the AI is knocked out or the round is over. Cards that choose a player do not open a window: the AIs you can choose light up in gold and you click their card. The panels also show the discards, the protection (🛡), the Jester token (♣), the player whose turn it is (▶) and the players knocked out of the round. The side panel counts the copies of each card you have not seen yet (the AIs' cards are among them), and keeps the history of every move of the game.
+The table is a writing desk: walnut wood, cards on vellum with a lapis back, and one colour per meaning. Lapis blue marks what you can act on: the panel of the player whose turn it is, and the cards and AIs you can click. Your tokens of affection are wax seals in your panel, and each AI's are in its own panel. Each card drawn flies from the deck to the hand of its player.
+
+Each AI panel shows the AI's card in the middle: face down during the round (with a verdigris frame while it is protected), face up with a gold-leaf frame while you know it (Priest, Baroness, King, Cardinal, tied Baron), and face up once the AI is knocked out or the round is over. Cards that choose a player do not open a window: the AIs you can choose are framed in lapis and you click their card. The panels also say in words when an AI is protected, holds the Jester token or is out. The side panel counts the copies of each card you have not seen yet (the AIs' cards are among them), and keeps the history of every move of the game.
 
 ## Modes
 

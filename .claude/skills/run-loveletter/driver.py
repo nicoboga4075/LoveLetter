@@ -152,7 +152,7 @@ class Driver:
             g.card_buttons.winfo_children()[0].winfo_children()[1].winfo_children()[1].event_generate("<Button-1>")
         else:
             log(f"[choice] target: clicking {g._label(target)}'s card")
-            g.opponent_widgets[target][4].event_generate("<Button-1>")
+            g.opponent_widgets[target][4].event_generate("<Button-1>")  # The holder of the AI's card
 
     def choose(self, cards):
         if self.game._must_play_countess(cards):
